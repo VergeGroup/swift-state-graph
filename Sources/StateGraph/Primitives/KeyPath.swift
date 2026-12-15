@@ -1,4 +1,3 @@
-import Foundation
 import Observation
 
 /// A type-specific subject that gives every node registrar a readable property key path.
@@ -116,26 +115,20 @@ private struct NodeObservationKeyPathTable {
   }
 
   private static var current: UnsafeMutablePointer<NodeObservationKeyPathTable> {
-    if let pointer = pthread_getspecific(threadSpecificKey) {
+    if let pointer = threadSpecificKey.get() {
       return pointer.assumingMemoryBound(to: NodeObservationKeyPathTable.self)
     }
 
     let table = UnsafeMutablePointer<NodeObservationKeyPathTable>.allocate(capacity: 1)
     table.initialize(to: NodeObservationKeyPathTable())
-    // An unregistered table would be leaked and replaced on every lookup.
-    let status = pthread_setspecific(threadSpecificKey, table)
-    precondition(status == 0, "Failed to store the node key path table")
+    threadSpecificKey.set(table)
     return table
   }
 
-  private static let threadSpecificKey: pthread_key_t = {
-    var key = pthread_key_t()
-    let status = pthread_key_create(&key) { pointer in
-      let table = pointer.assumingMemoryBound(to: NodeObservationKeyPathTable.self)
-      table.deinitialize(count: 1)
-      table.deallocate()
-    }
-    precondition(status == 0, "Failed to create the node key path table key")
-    return key
-  }()
+  private static let threadSpecificKey = ThreadSpecificKey { pointer in
+    guard let pointer = pointer as UnsafeMutableRawPointer? else { return }
+    let table = pointer.assumingMemoryBound(to: NodeObservationKeyPathTable.self)
+    table.deinitialize(count: 1)
+    table.deallocate()
+  }
 }

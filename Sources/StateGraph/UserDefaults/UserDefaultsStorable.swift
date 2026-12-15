@@ -172,6 +172,17 @@ extension URL: UserDefaultsStorable {
 
   @_spi(Internal)
   public func _setValue(to userDefaults: UserDefaults, forKey key: String) {
+    #if !canImport(Darwin)
+    // swift-corelibs-foundation stores only the path in set(URL:forKey:).
+    // Its url(forKey:) also accepts an archived NSURL, preserving web URLs.
+    if !isFileURL {
+      guard let data = try? NSKeyedArchiver.archivedData(
+        withRootObject: self as NSURL, requiringSecureCoding: true
+      ) else { return }
+      userDefaults.set(data, forKey: key)
+      return
+    }
+    #endif
     userDefaults.set(self, forKey: key)
   }
 }

@@ -1,14 +1,11 @@
 import Foundation
 import Testing
-import os
 
 @testable import StateGraph
 
-/// Covers the pthread-backed ``ThreadLocalValue`` semantics the graph relies on.
+/// Covers the ``ThreadLocalValue`` semantics the graph relies on.
 ///
-/// Every test uses its own slots so tests running in parallel never share a key.
-/// Slots are static members, like the library's own slots, because each one owns a
-/// process-wide pthread key that is never deleted.
+/// Every test uses its own static slots so tests running in parallel never share one.
 @Suite("ThreadLocalValue")
 struct ThreadLocalTests {
 
@@ -217,11 +214,38 @@ struct ThreadLocalTests {
   }
 
   @Test
+  func deinitializersCanReinstallAnEarlierSlotAtThreadExit() async {
+    let lastReleased = TestSignal()
+
+    let keyPathsMatch = AllocatedLock(initialState: false)
+    Thread {
+      let initial = NodeObservationKeyPaths.stored(Int.self)
+      // A → B → A forces a revisit regardless of platform destructor order.
+      // Three releases fit within the POSIX destructor iteration limit.
+      let first = Probe("first") {
+        let second = Probe("second") {
+          Slots.roundTripA.replaceValue(Probe("last") {
+            // The original key-path table may have been destroyed by now.
+            let current = NodeObservationKeyPaths.stored(Int.self)
+            let cached = NodeObservationKeyPaths.stored(Int.self)
+            keyPathsMatch.withLock { $0 = current == initial && current === cached }
+            lastReleased.signal()
+          })
+        }
+        Slots.roundTripB.replaceValue(second)
+      }
+      Slots.roundTripA.replaceValue(first)
+    }.start()
+
+    #expect(await lastReleased.wait(for: .seconds(5)))
+    #expect(keyPathsMatch.withLock { $0 })
+  }
+
+  @Test
   func deinitializerChainInOneSlotIsDrainedAtThreadExit() async {
-    // Each link installs the next one from its deinitializer. The chain is longer
-    // than `PTHREAD_DESTRUCTOR_ITERATIONS`, so it is fully released only if one
-    // destructor call drains values installed while it runs.
-    let chainLength = Int(PTHREAD_DESTRUCTOR_ITERATIONS) + 4
+    // Exceed Darwin's four pthread destructor passes. A single callback must
+    // drain replacements even on platforms that don't repeat the callback.
+    let chainLength = 8
     let lastReleased = TestSignal()
 
     @Sendable func makeLink(_ remaining: Int) -> Probe {
@@ -254,6 +278,8 @@ private enum Slots {
   static let threadExit = ThreadLocalValue<ThreadLocalTests.Probe>()
   static let reentrant = ThreadLocalValue<ThreadLocalTests.Probe>()
   static let reentrantOther = ThreadLocalValue<ThreadLocalTests.Probe>()
+  static let roundTripA = ThreadLocalValue<ThreadLocalTests.Probe>()
+  static let roundTripB = ThreadLocalValue<ThreadLocalTests.Probe>()
   static let chain = ThreadLocalValue<ThreadLocalTests.Probe>()
 }
 

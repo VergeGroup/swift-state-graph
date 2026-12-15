@@ -1,4 +1,6 @@
+#if canImport(CoreGraphics)
 import CoreGraphics
+#endif
 import StateGraphAsyncDataStore
 import Testing
 
@@ -216,6 +218,7 @@ struct AsyncDataStoreUsageTests {
     #expect(requestedRanges == [10..<20, 5..<10, 30..<35])
   }
 
+  #if canImport(CoreGraphics)
   private struct ImageLoader: AsyncDataStoreHeader {
     enum Action { case load }
     typealias Value = CGImage?
@@ -263,4 +266,5 @@ struct AsyncDataStoreUsageTests {
     await store.sendAndWait(action: .load)
     #expect(fetches == 1)
   }
+  #endif
 }

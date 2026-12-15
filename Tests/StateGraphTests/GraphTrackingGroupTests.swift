@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import Testing
 
 @testable import StateGraph
@@ -708,7 +709,7 @@ struct ContinuousTrackingTests {
         _ = model.count2
       } didChange: {
         print(model.count1, model.count2)
-        #expect(Thread.isMainThread == true)
+        expectMainActorIsolation()
         c.confirm()
         return .next
       }
@@ -886,7 +887,7 @@ struct IssuesTrackingOnHeavyOperation {
         
         let _cancellable = withGraphTracking {
           withGraphTrackingGroup {
-            #expect(Thread.isMainThread)
+            expectMainActorIsolation()
             if model.count2 == 2 {
               c.confirm()
               handlerFinished.signal()

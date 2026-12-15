@@ -2,7 +2,6 @@ import Testing
 @testable import StateGraphNormalization
 import StateGraph
 import Foundation
-import os
 
 extension ComputedEnvironmentValues {
   
@@ -275,7 +274,7 @@ struct NormalizationTests {
 
   @Test func graphStoredOwnerInvalidatesComputed() {
     let owner = ValueStoreOwner()
-    let computationCount = OSAllocatedUnfairLock(initialState: 0)
+    let computationCount = AllocatedLock(initialState: 0)
     let count = Computed { _ in
       computationCount.withLock { $0 += 1 }
       return owner.entities.count

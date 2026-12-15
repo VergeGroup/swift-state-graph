@@ -1,24 +1,18 @@
-import MacroTesting
+import SwiftSyntaxMacros
+import SwiftSyntaxMacrosTestSupport
 import XCTest
 @testable import StateGraphNormalizationMacro
 
 final class InitAndUpdateMacroTests: XCTestCase {
 
-  override func invokeTest() {
-    withMacroTesting(
-      record: false,
-      macros: [
-        "InitAndUpdate": InitAndUpdateMacro.self,
-        "onInit": OnInitMarkerMacro.self,
-        "onUpdate": OnUpdateMarkerMacro.self,
-      ]
-    ) {
-      super.invokeTest()
-    }
-  }
+  private let macros: [String: Macro.Type] = [
+    "InitAndUpdate": InitAndUpdateMacro.self,
+    "onInit": OnInitMarkerMacro.self,
+    "onUpdate": OnUpdateMarkerMacro.self,
+  ]
 
   func test_partitions_init_update_and_shared_statements_in_source_order() {
-    assertMacro {
+    assertMacroExpansion(
       """
       final class Article {
         let id: Int
@@ -37,9 +31,8 @@ final class InitAndUpdateMacroTests: XCTestCase {
           }
         }
       }
-      """
-    } expansion: {
-      """
+      """,
+      expandedSource: """
       final class Article {
         let id: Int
         var title: String
@@ -56,12 +49,14 @@ final class InitAndUpdateMacroTests: XCTestCase {
           self.revision = revision
         }
       }
-      """
-    }
+      """,
+      macros: macros,
+      indentationWidth: .spaces(2)
+    )
   }
 
   func test_preserves_the_order_of_repeated_markers_and_shared_statements() {
-    assertMacro {
+    assertMacroExpansion(
       """
       class Model {
         @InitAndUpdate
@@ -83,9 +78,8 @@ final class InitAndUpdateMacroTests: XCTestCase {
           print("3")
         }
       }
-      """
-    } expansion: {
-      """
+      """,
+      expandedSource: """
       class Model {
         init(with text: String) {
           print("1")
@@ -103,12 +97,14 @@ final class InitAndUpdateMacroTests: XCTestCase {
           print("3")
         }
       }
-      """
-    }
+      """,
+      macros: macros,
+      indentationWidth: .spaces(2)
+    )
   }
 
   func test_preserves_access_parameters_effects_and_generic_constraints() {
-    assertMacro {
+    assertMacroExpansion(
       """
       struct Snapshot {
         @InitAndUpdate
@@ -126,9 +122,8 @@ final class InitAndUpdateMacroTests: XCTestCase {
           }
         }
       }
-      """
-    } expansion: {
-      """
+      """,
+      expandedSource: """
       struct Snapshot {
         public init<Payload>(
           id: Int,
@@ -148,12 +143,14 @@ final class InitAndUpdateMacroTests: XCTestCase {
           self.retries = retries
         }
       }
-      """
-    }
+      """,
+      macros: macros,
+      indentationWidth: .spaces(2)
+    )
   }
 
   func test_preserves_a_with_argument_label_for_source_snapshots() {
-    assertMacro {
+    assertMacroExpansion(
       """
       struct Article {
         @InitAndUpdate
@@ -166,9 +163,8 @@ final class InitAndUpdateMacroTests: XCTestCase {
           }
         }
       }
-      """
-    } expansion: {
-      """
+      """,
+      expandedSource: """
       struct Article {
         init(with json: JSON) {
           self.id = json.id
@@ -178,47 +174,50 @@ final class InitAndUpdateMacroTests: XCTestCase {
           self.title = json.title
         }
       }
-      """
-    }
+      """,
+      macros: macros,
+      indentationWidth: .spaces(2)
+    )
   }
 
   func test_rejects_non_initializer_attachment() {
-    assertMacro {
+    assertMacroExpansion(
       """
       @InitAndUpdate
       func make() {}
-      """
-    } diagnostics: {
-      """
-      @InitAndUpdate
-      ┬─────────────
-      ╰─ 🛑 @InitAndUpdate can only be attached to an initializer
-      func make() {}
-      """
-    }
+      """,
+      expandedSource: "func make() {}",
+      diagnostics: [
+        DiagnosticSpec(message: "@InitAndUpdate can only be attached to an initializer", line: 1, column: 1)
+      ],
+      macros: macros,
+      indentationWidth: .spaces(2)
+    )
   }
 
   func test_rejects_failable_initializer() {
-    assertMacro {
+    assertMacroExpansion(
       """
       struct Article {
         @InitAndUpdate
         init?(id: Int) {}
       }
-      """
-    } diagnostics: {
-      """
+      """,
+      expandedSource: """
       struct Article {
-        @InitAndUpdate
-        ╰─ 🛑 @InitAndUpdate does not support failable initializers
         init?(id: Int) {}
       }
-      """
-    }
+      """,
+      diagnostics: [
+        DiagnosticSpec(message: "@InitAndUpdate does not support failable initializers", line: 2, column: 3)
+      ],
+      macros: macros,
+      indentationWidth: .spaces(2)
+    )
   }
 
   func test_rejects_marker_use_outside_init_and_update() {
-    assertMacro {
+    assertMacroExpansion(
       """
       func make() {
         #onInit {
@@ -228,20 +227,27 @@ final class InitAndUpdateMacroTests: XCTestCase {
           print("onUpdate")
         }
       }
-      """
-    } diagnostics: {
-      """
+      """,
+      expandedSource: """
       func make() {
-        #onInit {
-        ╰─ 🛑 #onInit can only be used in an initializer annotated with @InitAndUpdate
-          print("onInit")
-        }
-        #onUpdate {
-        ╰─ 🛑 #onUpdate can only be used in an initializer annotated with @InitAndUpdate
-          print("onUpdate")
-        }
+        ()
+        ()
       }
-      """
-    }
+      """,
+      diagnostics: [
+        DiagnosticSpec(
+          message: "#onInit can only be used in an initializer annotated with @InitAndUpdate",
+          line: 2,
+          column: 3
+        ),
+        DiagnosticSpec(
+          message: "#onUpdate can only be used in an initializer annotated with @InitAndUpdate",
+          line: 5,
+          column: 3
+        ),
+      ],
+      macros: macros,
+      indentationWidth: .spaces(2)
+    )
   }
 }

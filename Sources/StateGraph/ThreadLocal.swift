@@ -1,12 +1,10 @@
-import Darwin
-
-/// One thread-local slot backed by a dedicated pthread key.
+/// One thread-local slot backed by a dedicated key.
 ///
 /// Every outermost node read installs and restores thread-local markers, so this
 /// type sits on the hottest graph paths. Each thread lazily allocates one
 /// `ThreadLocalSlotStorage` per slot on its first non-nil install and reuses it
 /// for the rest of the thread's lifetime. Reads and replacements therefore cost a
-/// `pthread_getspecific` plus a field access, without per-call allocation, string
+/// thread-local lookup plus a field access, without per-call allocation, string
 /// hashing or dynamic casts.
 ///
 /// The storage is reachable only through the owning thread's key, so values never
@@ -22,20 +20,8 @@ struct ThreadLocalValue<Value>: ~Copyable, Sendable {
     }
   }
 
-  private let key: pthread_key_t
-
-  /// Creates the pthread key for this slot.
-  ///
-  /// Slots are static members, so Swift's lazy global initialization creates each
-  /// key exactly once per process. Keys are never deleted.
-  init() {
-    var key = pthread_key_t()
-    let result = pthread_key_create(&key, destroyThreadLocalSlotStorage)
-    // Exhausting the process-wide key space is a programming error rather than a
-    // recoverable condition.
-    precondition(result == 0, "pthread_key_create failed: \(result)")
-    self.key = key
-  }
+  // Static slots create their keys once for the lifetime of the process.
+  private let key = ThreadSpecificKey { destroyThreadLocalSlotStorage($0) }
 
   /// Replaces the current value and returns the value that was installed before it.
   ///
@@ -55,7 +41,7 @@ struct ThreadLocalValue<Value>: ~Copyable, Sendable {
     }
 
     // Restoring nil on a thread without storage must not allocate. Besides saving
-    // work, this keeps deinitializers that run during pthread key destruction from
+    // work, this keeps deinitializers that run during key destruction from
     // re-arming an already destroyed key.
     guard let value else {
       return nil
@@ -64,8 +50,7 @@ struct ThreadLocalValue<Value>: ~Copyable, Sendable {
     let storage = ThreadLocalSlotStorage<Value>(key: key, value: value)
     // The key owns this +1 reference until the thread exits; see
     // `destroyThreadLocalSlotStorage`.
-    let result = pthread_setspecific(key, Unmanaged.passRetained(storage).toOpaque())
-    precondition(result == 0, "pthread_setspecific failed: \(result)")
+    key.set(Unmanaged.passRetained(storage).toOpaque())
     return nil
   }
 
@@ -86,7 +71,7 @@ struct ThreadLocalValue<Value>: ~Copyable, Sendable {
   private func withCurrentStorage<R>(
     _ body: (ThreadLocalSlotStorage<Value>) -> R
   ) -> R? {
-    guard let pointer = pthread_getspecific(key) else {
+    guard let pointer = key.get() else {
       return nil
     }
     // Only this slot installs entries for its key, and it always installs a
@@ -95,22 +80,22 @@ struct ThreadLocalValue<Value>: ~Copyable, Sendable {
     // destructor keeps its own reference while it runs, so the storage outlives
     // `body`. Borrowing it this way skips a retain/release pair on every access.
     return Unmanaged<ThreadLocalSlotStorage<Value>>.fromOpaque(pointer)
-      ._withUnsafeGuaranteedRef(body)
+      ._withUnsafeGuaranteedRef { body($0) }
   }
 
 }
 
 /// The type-erased part of a per-thread slot cell.
 ///
-/// The pthread destructor receives only a raw pointer, so it releases the
+/// The key destructor receives only a raw pointer, so it releases the
 /// installed value through this base class without knowing `Value`.
 private class ThreadLocalSlotStorageBase {
 
   /// The key that owns this storage. The destructor reinstalls the storage under
   /// this key while released values deinitialize.
-  fileprivate let key: pthread_key_t
+  fileprivate let key: ThreadSpecificKey
 
-  fileprivate init(key: pthread_key_t) {
+  fileprivate init(key: ThreadSpecificKey) {
     self.key = key
   }
 
@@ -134,7 +119,7 @@ private final class ThreadLocalSlotStorage<Value>: ThreadLocalSlotStorageBase {
   /// no deinitializer can re-enter this field while an access is in progress.
   @exclusivity(unchecked) var value: Value?
 
-  fileprivate init(key: pthread_key_t, value: Value?) {
+  fileprivate init(key: ThreadSpecificKey, value: Value?) {
     self.value = value
     super.init(key: key)
   }
@@ -154,20 +139,20 @@ private final class ThreadLocalSlotStorage<Value>: ThreadLocalSlotStorageBase {
 
 /// Releases one thread's storage for one key when that thread exits.
 ///
-/// pthread clears the key before calling its destructor. A deinitializer that then
+/// The key is empty when its destructor starts. A deinitializer that then
 /// installed a value in the same slot would allocate replacement storage and force
 /// another destructor pass, so the storage stays installed while its values are
 /// released and any value installed during that release is drained in the same
-/// pass. Other slots follow the normal lazy path: a deinitializer that installs a
-/// value in a slot whose destructor already ran re-arms that key, and pthread
-/// destroys it again in a later pass, up to `PTHREAD_DESTRUCTOR_ITERATIONS`.
-private func destroyThreadLocalSlotStorage(_ pointer: UnsafeMutableRawPointer) {
+/// pass. Other keys are drained by the Windows table or by a later pthread
+/// destructor pass (up to `PTHREAD_DESTRUCTOR_ITERATIONS`).
+private func destroyThreadLocalSlotStorage(_ pointer: UnsafeMutableRawPointer?) {
+  guard let pointer else { return }
   let storage = Unmanaged<ThreadLocalSlotStorageBase>.fromOpaque(pointer).takeRetainedValue()
-  pthread_setspecific(storage.key, pointer)
+  storage.key.set(pointer)
   while storage.releaseInstalledValue() {}
   // Clear the key before `storage` is released so no later access or destructor
   // pass can observe a dangling pointer.
-  pthread_setspecific(storage.key, nil)
+  storage.key.set(nil)
 }
 
 enum ThreadLocal: Sendable {
