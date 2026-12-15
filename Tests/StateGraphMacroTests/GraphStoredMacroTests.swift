@@ -1,4 +1,3 @@
-import MacroTesting
 import SwiftParser
 import SwiftSyntax
 import SwiftSyntaxMacroExpansion
@@ -9,19 +8,10 @@ import XCTest
 
 final class GraphStoredMacroTests: XCTestCase {
 
-  override func invokeTest() {
-    withMacroTesting(
-      record: false,
-      macros: [
-        "GraphStored": GraphStoredMacro.self,
-      ]
-    ) {
-      super.invokeTest()
-    }
-  }
+  private let macros: [String: Macro.Type] = ["GraphStored": GraphStoredMacro.self]
 
   func test_initialized_class_property() {
-    assertMacro {
+    assertMacroExpansion(
       """
       final class Model {
 
@@ -29,9 +19,8 @@ final class GraphStoredMacroTests: XCTestCase {
         var count: Int = 0
 
       }
-      """
-    } expansion: {
-      """
+      """,
+      expandedSource: """
       final class Model {
         var count: Int {
           @storageRestrictions(
@@ -55,12 +44,14 @@ final class GraphStoredMacroTests: XCTestCase {
         @GraphIgnored private nonisolated(unsafe) var $__init_count: GraphStoredInitMarker = .init()
 
       }
-      """
-    }
+      """,
+      macros: macros,
+      indentationWidth: .spaces(2)
+    )
   }
 
   func test_initialized_class_property_infers_type_from_static_member() {
-    assertMacro {
+    assertMacroExpansion(
       """
       final class Model {
 
@@ -68,9 +59,8 @@ final class GraphStoredMacroTests: XCTestCase {
         var createdAt = Date.now
 
       }
-      """
-    } expansion: {
-      """
+      """,
+      expandedSource: """
       final class Model {
         var createdAt {
           @storageRestrictions(
@@ -94,20 +84,21 @@ final class GraphStoredMacroTests: XCTestCase {
         @GraphIgnored private nonisolated(unsafe) var $__init_createdAt: GraphStoredInitMarker = .init()
 
       }
-      """
-    }
+      """,
+      macros: macros,
+      indentationWidth: .spaces(2)
+    )
   }
 
   func test_private_set_access_control_is_inherited() {
-    assertMacro {
+    assertMacroExpansion(
       """
       final class Model {
         @GraphStored
         private(set) var value: Int = 0
       }
-      """
-    } expansion: {
-      """
+      """,
+      expandedSource: """
       final class Model {
         private(set) var value: Int {
           @storageRestrictions(
@@ -131,12 +122,14 @@ final class GraphStoredMacroTests: XCTestCase {
 
         @GraphIgnored private nonisolated(unsafe) var $__init_value: GraphStoredInitMarker = .init()
       }
-      """
-    }
+      """,
+      macros: macros,
+      indentationWidth: .spaces(2)
+    )
   }
 
   func test_struct_property_uses_nonmutating_set() {
-    assertMacro {
+    assertMacroExpansion(
       """
       struct ViewState {
 
@@ -144,9 +137,8 @@ final class GraphStoredMacroTests: XCTestCase {
         var count: Int = 0
 
       }
-      """
-    } expansion: {
-      """
+      """,
+      expandedSource: """
       struct ViewState {
         var count: Int {
           @storageRestrictions(
@@ -170,12 +162,14 @@ final class GraphStoredMacroTests: XCTestCase {
         @GraphIgnored private nonisolated(unsafe) var $__init_count: GraphStoredInitMarker = .init()
 
       }
-      """
-    }
+      """,
+      macros: macros,
+      indentationWidth: .spaces(2)
+    )
   }
 
   func test_initialized_struct_property_infers_type_and_uses_nonmutating_set() {
-    assertMacro {
+    assertMacroExpansion(
       """
       struct ViewState {
 
@@ -183,9 +177,8 @@ final class GraphStoredMacroTests: XCTestCase {
         var count = 0
 
       }
-      """
-    } expansion: {
-      """
+      """,
+      expandedSource: """
       struct ViewState {
         var count {
           @storageRestrictions(
@@ -209,8 +202,10 @@ final class GraphStoredMacroTests: XCTestCase {
         @GraphIgnored private nonisolated(unsafe) var $__init_count: GraphStoredInitMarker = .init()
 
       }
-      """
-    }
+      """,
+      macros: macros,
+      indentationWidth: .spaces(2)
+    )
   }
 
   func test_initialized_property_infers_storage_type_from_factory_or_optional_expression() throws {
@@ -277,7 +272,7 @@ final class GraphStoredMacroTests: XCTestCase {
   }
 
   func test_property_without_initializer_uses_initializing_accessor() {
-    assertMacro {
+    assertMacroExpansion(
       """
       final class Model {
 
@@ -289,9 +284,8 @@ final class GraphStoredMacroTests: XCTestCase {
         }
 
       }
-      """
-    } expansion: {
-      """
+      """,
+      expandedSource: """
       final class Model {
         var count: Int {
           @storageRestrictions(
@@ -315,12 +309,14 @@ final class GraphStoredMacroTests: XCTestCase {
         }
 
       }
-      """
-    }
+      """,
+      macros: macros,
+      indentationWidth: .spaces(2)
+    )
   }
 
   func test_optional_property_gets_nil_default() {
-    assertMacro {
+    assertMacroExpansion(
       """
       final class Model {
 
@@ -328,9 +324,8 @@ final class GraphStoredMacroTests: XCTestCase {
         var count: Int?
 
       }
-      """
-    } expansion: {
-      """
+      """,
+      expandedSource: """
       final class Model {
         var count: Int? {
           @storageRestrictions(
@@ -354,12 +349,14 @@ final class GraphStoredMacroTests: XCTestCase {
         @GraphIgnored private nonisolated(unsafe) var $__init_count: GraphStoredInitMarker = .init()
 
       }
-      """
-    }
+      """,
+      macros: macros,
+      indentationWidth: .spaces(2)
+    )
   }
 
   func test_implicitly_unwrapped_optional_uses_optional_storage() {
-    assertMacro {
+    assertMacroExpansion(
       """
       final class Model {
 
@@ -367,9 +364,8 @@ final class GraphStoredMacroTests: XCTestCase {
         var community: Community!
 
       }
-      """
-    } expansion: {
-      """
+      """,
+      expandedSource: """
       final class Model {
         var community: Community! {
           @storageRestrictions(
@@ -393,8 +389,10 @@ final class GraphStoredMacroTests: XCTestCase {
         @GraphIgnored private nonisolated(unsafe) var $__init_community: GraphStoredInitMarker = .init()
 
       }
-      """
-    }
+      """,
+      macros: macros,
+      indentationWidth: .spaces(2)
+    )
   }
 
   func test_didSet_accessor_preserves_old_value() throws {
@@ -508,7 +506,7 @@ final class GraphStoredMacroTests: XCTestCase {
   }
 
   func test_weak_and_unowned_properties_are_rejected() {
-    assertMacro {
+    assertMacroExpansion(
       """
       final class Model {
 
@@ -519,22 +517,25 @@ final class GraphStoredMacroTests: XCTestCase {
         unowned var unownedValue: AnyObject
 
       }
-      """
-    } diagnostics: {
-      """
+      """,
+      expandedSource: """
       final class Model {
-
-        @GraphStored
-        ╰─ 🛑 weak variables are not supported with @GraphStored
         weak var weakValue: AnyObject?
 
-        @GraphStored
-        ╰─ 🛑 unowned variables are not supported with @GraphStored
+        @GraphIgnored let $weakValue: Stored<AnyObject?> = .init(name: "weakValue", wrappedValue: nil)
         unowned var unownedValue: AnyObject
 
+        @GraphIgnored let $unownedValue: Stored<AnyObject>
+
       }
-      """
-    }
+      """,
+      diagnostics: [
+        DiagnosticSpec(message: "weak variables are not supported with @GraphStored", line: 3, column: 3),
+        DiagnosticSpec(message: "unowned variables are not supported with @GraphStored", line: 6, column: 3),
+      ],
+      macros: macros,
+      indentationWidth: .spaces(2)
+    )
   }
 
   func test_rejected_properties_do_not_declare_init_marker() throws {
