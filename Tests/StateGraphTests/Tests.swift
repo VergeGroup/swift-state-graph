@@ -544,7 +544,7 @@ struct StreamTests {
       let task = Task { @MainActor in
 
         let observation = GraphObservation {
-          assert(Thread.isMainThread, "Because this stream has been created on MainActor.")
+          expectMainActorIsolation()
           return model.counter
         }
 

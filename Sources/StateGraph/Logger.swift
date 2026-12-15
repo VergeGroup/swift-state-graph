@@ -1,4 +1,8 @@
+#if canImport(os.log)
 import os.log
+#elseif DEBUG
+import Foundation
+#endif
 
 /// Runtime diagnostics emitted by StateGraph during development.
 ///
@@ -52,22 +56,28 @@ enum Log {
   static var selfInvalidationWarningObserver: (@Sendable () -> Void)?
 #endif
 
+#if canImport(os.log)
   static let generic = Logger(OSLog.makeOSLogInDebug { OSLog.init(subsystem: "state-graph", category: "generic") })
   static let tracking = Logger(
     OSLog.makeOSLogInDebug { OSLog.init(subsystem: "state-graph", category: "tracking") }
   )
+#endif
 
   static func logSuppressedSelfInvalidation() {
 #if DEBUG
     selfInvalidationWarningObserver?()
-#endif
-
-    tracking.warning(
+    let message =
       "A tracking handler invalidated its own active registration. The mutation was applied and peer registrations were notified, but this registration was not restored to the invalidated node."
-    )
+#if canImport(os.log)
+    tracking.warning("\(message, privacy: .public)")
+#else
+    FileHandle.standardError.write(Data("StateGraph warning: \(message)\n".utf8))
+#endif
+#endif
   }
 }
 
+#if canImport(os.log)
 extension OSLog {
   
   @inline(__always)
@@ -80,3 +90,4 @@ extension OSLog {
   }
   
 }
+#endif

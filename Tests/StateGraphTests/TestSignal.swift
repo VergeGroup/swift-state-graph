@@ -1,5 +1,10 @@
 import Foundation
-import os
+import StateGraph
+
+#if !canImport(os.lock)
+// Keep the existing test fixtures usable where StateGraph cannot re-export os.lock.
+typealias OSAllocatedUnfairLock<State> = AllocatedLock<State>
+#endif
 
 /// A one-shot test signal that resumes asynchronous waiters from synchronous callbacks.
 ///
@@ -91,7 +96,12 @@ final class TestThreadSignal: @unchecked Sendable {
     defer { condition.unlock() }
 
     while !isSignaled {
-      guard condition.wait(until: deadline) else { return isSignaled }
+      // Windows Foundation converts timed waits to a 32-bit millisecond count.
+      if deadline == .distantFuture {
+        condition.wait()
+      } else if !condition.wait(until: deadline) {
+        return isSignaled
+      }
     }
     return true
   }

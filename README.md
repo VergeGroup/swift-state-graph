@@ -3,7 +3,7 @@
 A graph-based reactive state management library for Swift.
 For managing external(escaping) state, inspired by the concepts of React, Jotai and Recoil.
 
-![Swift 6.0+](https://img.shields.io/badge/Swift-6.0+-orange.svg)
+![Swift 6.3+](https://img.shields.io/badge/Swift-6.3+-orange.svg)
 ![iOS 17+](https://img.shields.io/badge/iOS-17+-blue.svg)
 
 
@@ -374,8 +374,31 @@ final class ViewModel {
 
 ## Requirements
 
-- Swift 6.0+
-- iOS 17+ / macOS 14+
+- Swift 6.3+
+- Apple deployment targets include iOS 17+ and macOS 14+.
+
+### Checking the core library on Windows 11 x64
+
+Install [Swift for Windows](https://www.swift.org/install/windows/) with the
+C++ build tools and Windows SDK. From the package root in PowerShell, check
+that `swift --version` reports `x86_64-unknown-windows-msvc`, then run
+
+```powershell
+swift --version
+swift build -c release --product StateGraph
+swift test --filter PortableRuntimeTests
+swift test --filter ThreadLocalTests
+swift test
+```
+
+The product build includes the `StateGraphMacro` compiler plugin.
+`PortableRuntimeTests` uses `@GraphStored` and `withGraphTransaction` and
+checks tracking, savepoint rollback and subscription cleanup.
+`ThreadLocalTests` covers thread isolation and reentrant cleanup at exit.
+
+Without Combine, StateGraph supplies its own `AnyCancellable` for tracking.
+Keep the token alive while observing. Call `cancel()` or release the token
+to stop observing. SwiftUI integrations require SwiftUI.
 
 ## License
 

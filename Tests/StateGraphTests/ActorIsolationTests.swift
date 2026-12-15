@@ -2,109 +2,80 @@ import Testing
 @preconcurrency import StateGraph
 import Foundation
 
+// A main-actor job can run off the process's initial thread on Windows.
+func expectMainActorIsolation(sourceLocation: Testing.SourceLocation = #_sourceLocation) {
+  #if canImport(Darwin)
+  #expect(Thread.isMainThread, sourceLocation: sourceLocation)
+  #else
+  MainActor.preconditionIsolated()
+  #endif
+}
+
 @Suite("Actor Isolation Tests")
 struct ActorIsolationTests {
-  
-  final class ThreadTracker: @unchecked Sendable {
-    private let lock = NSLock()
-    private var _callsOnMainActor: Int = 0
-    private var _callsOnBackground: Int = 0
-    
-    var callsOnMainActor: Int {
-      lock.lock()
-      defer { lock.unlock() }
-      return _callsOnMainActor
-    }
-    
-    var callsOnBackground: Int {
-      lock.lock()
-      defer { lock.unlock() }
-      return _callsOnBackground
-    }
-    
-    func recordCall() {
-      lock.lock()
-      defer { lock.unlock() }
-      
-      if Thread.isMainThread {
-        _callsOnMainActor += 1
-      } else {
-        _callsOnBackground += 1
-      }
-    }
-    
-    func reset() {
-      lock.lock()
-      defer { lock.unlock() }
-      _callsOnMainActor = 0
-      _callsOnBackground = 0
-    }
-  }
-  
+
   @Test @MainActor
-  func withGraphTrackingGroupPreservesMainActorIsolation() async throws {
+  func withGraphTrackingGroupPreservesMainActorIsolation() async {
     let node = Stored(wrappedValue: 0)
-    let tracker = ThreadTracker()
-    
+    let updated = TestSignal()
+    var calls = 0
+
     // Start withGraphTrackingGroup on MainActor
     let cancellable = withGraphTracking {
       withGraphTrackingGroup {
-        tracker.recordCall()
-        print("=== withGraphTrackingGroup called, value: \(node.wrappedValue), isMainThread: \(Thread.isMainThread) ===")
+        expectMainActorIsolation()
+        calls += 1
+        if calls == 2 { updated.signal() }
         _ = node.wrappedValue // Track the node
       }
     }
-    
+
     // Initial call should be on MainActor
-    #expect(tracker.callsOnMainActor == 1)
-    #expect(tracker.callsOnBackground == 0)
-    
+    #expect(calls == 1)
+
     // Update from background thread
     await Task.detached {
       node.wrappedValue = 1
     }.value
-    
-    try await Task.sleep(nanoseconds: 200_000_000)
-    
+
+    #expect(await updated.wait(for: .seconds(5)))
+
     // The handler should still be called on MainActor even though update came from background
-    #expect(tracker.callsOnMainActor == 2)
-    #expect(tracker.callsOnBackground == 0)
-    
+    #expect(calls == 2)
+
     cancellable.cancel()
   }
-  
+
   @Test @MainActor
-  func onChangePreservesMainActorIsolation() async throws {
+  func onChangePreservesMainActorIsolation() async {
     let node = Stored(wrappedValue: 0)
-    let tracker = ThreadTracker()
+    let updated = TestSignal()
+    var calls = 0
 
     // Start onChange on MainActor
     let cancellable = withGraphTracking {
       withGraphTrackingMap {
         node.wrappedValue
-      } onChange: { value in
-        tracker.recordCall()
-        print("=== onChange called, value: \(value), isMainThread: \(Thread.isMainThread) ===")
+      } onChange: { _ in
+        expectMainActorIsolation()
+        calls += 1
+        if calls == 2 { updated.signal() }
       }
     }
-    
-    try await Task.sleep(nanoseconds: 100_000_000)
-    
+
     // Initial call should be on MainActor
-    #expect(tracker.callsOnMainActor == 1)
-    #expect(tracker.callsOnBackground == 0)
-    
+    #expect(calls == 1)
+
     // Update from background thread
     await Task.detached {
       node.wrappedValue = 1
     }.value
-    
-    try await Task.sleep(nanoseconds: 200_000_000)
-    
+
+    #expect(await updated.wait(for: .seconds(5)))
+
     // The onChange callback should still be called on MainActor
-    #expect(tracker.callsOnMainActor == 2)
-    #expect(tracker.callsOnBackground == 0)
-    
+    #expect(calls == 2)
+
     cancellable.cancel()
   }
 }

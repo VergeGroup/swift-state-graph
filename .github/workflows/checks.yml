@@ -6,6 +6,24 @@ on:
       - "**"
 
 jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.2-release
+          swift-build: 6.4.2-RELEASE
+      - run: swift --version
+      - name: Build StateGraph and the macro plugin
+        run: swift build --product StateGraph --scratch-path "$env:RUNNER_TEMP\sg"
+      - name: Run package tests
+        run: swift test --scratch-path "$env:RUNNER_TEMP\sg"
+
   allocated-lock-linux:
     runs-on: ubuntu-latest
     container: swift:6.3.3-noble

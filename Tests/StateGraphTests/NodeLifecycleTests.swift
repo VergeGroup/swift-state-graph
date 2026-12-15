@@ -1,6 +1,5 @@
 import Observation
 import Testing
-import os.lock
 
 @testable import StateGraph
 
