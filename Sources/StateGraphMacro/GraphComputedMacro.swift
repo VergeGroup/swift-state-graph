@@ -46,8 +46,8 @@ public struct GraphComputedMacro: PeerMacro, BodyMacro {
       return [
         """
         @GraphIgnored
-        private let _\(raw: name): GraphComputedBacking<\(ownerType), \(type)> = .init(name: "\(raw: name)", ownerType: \(ownerType).self) { owner, context in
-          owner._compute_\(raw: name)(&context)
+        private let _\(raw: name): GraphComputedBacking<\(ownerType), \(type)> = .init(name: "\(raw: name)", ownerType: \(ownerType).self) { owner in
+          owner._compute_\(raw: name)()
         }
         """,
         """
@@ -58,7 +58,7 @@ public struct GraphComputedMacro: PeerMacro, BodyMacro {
         """,
         """
         @GraphIgnored
-        private func _compute_\(raw: name)(_ context: inout Computed<\(type)>.Context) -> \(type) {
+        private func _compute_\(raw: name)() -> \(type) {
         \(body.trimmed)
         }
         """,
@@ -69,8 +69,8 @@ public struct GraphComputedMacro: PeerMacro, BodyMacro {
     return [
       """
       @GraphIgnored
-      private \(raw: staticModifier)let _\(raw: name): GraphComputedGlobalBacking<\(type)> = .init(name: "\(raw: name)") { context in
-        _compute_\(raw: name)(&context)
+      private \(raw: staticModifier)let _\(raw: name): GraphComputedGlobalBacking<\(type)> = .init(name: "\(raw: name)") {
+        _compute_\(raw: name)()
       }
       """,
       """
@@ -81,7 +81,7 @@ public struct GraphComputedMacro: PeerMacro, BodyMacro {
       """,
       """
       @GraphIgnored
-      private \(raw: staticModifier)func _compute_\(raw: name)(_ context: inout Computed<\(type)>.Context) -> \(type) {
+      private \(raw: staticModifier)func _compute_\(raw: name)() -> \(type) {
       \(body.trimmed)
       }
       """,

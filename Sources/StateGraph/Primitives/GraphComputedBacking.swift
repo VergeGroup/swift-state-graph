@@ -8,13 +8,13 @@ public struct GraphComputedBacking<
 >: ~Copyable, @unchecked Sendable {
 
   private let name: StaticString
-  private let rule: @Sendable (Owner, inout Computed<Value>.Context) -> Value
+  private let rule: @Sendable (Owner) -> Value
   private let cachedNode: AllocatedLock<Computed<Value>?>
 
   public init(
     name: StaticString,
     ownerType: Owner.Type,
-    rule: @escaping @Sendable (Owner, inout Computed<Value>.Context) -> Value
+    rule: @escaping @Sendable (Owner) -> Value
   ) {
     self.name = name
     self.rule = rule
@@ -29,11 +29,11 @@ public struct GraphComputedBacking<
 
       let owner = GraphComputedWeakOwner(owner)
       let rule = self.rule
-      let node = Computed<Value>(name: name) { context in
+      let node = Computed<Value>(name: name) { _ in
         guard let owner = owner.value else {
           fatalError("GraphComputed owner was released before its computed node")
         }
-        return rule(owner, &context)
+        return rule(owner)
       }
       cachedNode = node
       return node
@@ -58,12 +58,12 @@ private struct GraphComputedWeakOwner<Owner: AnyObject>: ~Copyable, @unchecked S
 public struct GraphComputedGlobalBacking<Value: SendableMetatype>: ~Copyable, @unchecked Sendable {
 
   private let name: StaticString
-  private let rule: @Sendable (inout Computed<Value>.Context) -> Value
+  private let rule: @Sendable () -> Value
   private let cachedNode: AllocatedLock<Computed<Value>?>
 
   public init(
     name: StaticString,
-    rule: @escaping @Sendable (inout Computed<Value>.Context) -> Value
+    rule: @escaping @Sendable () -> Value
   ) {
     self.name = name
     self.rule = rule
@@ -77,8 +77,8 @@ public struct GraphComputedGlobalBacking<Value: SendableMetatype>: ~Copyable, @u
       }
 
       let rule = self.rule
-      let node = Computed<Value>(name: name) { context in
-        rule(&context)
+      let node = Computed<Value>(name: name) { _ in
+        rule()
       }
       cachedNode = node
       return node

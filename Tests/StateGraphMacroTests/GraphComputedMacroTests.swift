@@ -25,8 +25,8 @@ final class GraphComputedMacroTests: XCTestCase {
         }
 
         @GraphIgnored
-        private let _doubled: GraphComputedBacking<Model, Int> = .init(name: "doubled", ownerType: Model.self) { owner, context in
-          owner._compute_doubled(&context)
+        private let _doubled: GraphComputedBacking<Model, Int> = .init(name: "doubled", ownerType: Model.self) { owner in
+          owner._compute_doubled()
         }
 
         @GraphIgnored
@@ -35,7 +35,7 @@ final class GraphComputedMacroTests: XCTestCase {
         }
 
         @GraphIgnored
-        private func _compute_doubled(_ context: inout Computed<Int>.Context) -> Int {
+        private func _compute_doubled() -> Int {
           count * 2
         }
       }
@@ -62,8 +62,8 @@ final class GraphComputedMacroTests: XCTestCase {
         }
 
         @GraphIgnored
-        private let _doubled: GraphComputedBacking<Model, Int> = .init(name: "doubled", ownerType: Model.self) { owner, context in
-          owner._compute_doubled(&context)
+        private let _doubled: GraphComputedBacking<Model, Int> = .init(name: "doubled", ownerType: Model.self) { owner in
+          owner._compute_doubled()
         }
 
         @GraphIgnored
@@ -72,7 +72,7 @@ final class GraphComputedMacroTests: XCTestCase {
         }
 
         @GraphIgnored
-        private func _compute_doubled(_ context: inout Computed<Int>.Context) -> Int {
+        private func _compute_doubled() -> Int {
           count * 2
         }
       }
@@ -96,8 +96,8 @@ final class GraphComputedMacroTests: XCTestCase {
       }
 
       @GraphIgnored
-      private let _doubled: GraphComputedGlobalBacking<Int> = .init(name: "doubled") { context in
-        _compute_doubled(&context)
+      private let _doubled: GraphComputedGlobalBacking<Int> = .init(name: "doubled") {
+        _compute_doubled()
       }
 
       @GraphIgnored
@@ -106,7 +106,7 @@ final class GraphComputedMacroTests: XCTestCase {
       }
 
       @GraphIgnored
-      private func _compute_doubled(_ context: inout Computed<Int>.Context) -> Int {
+      private func _compute_doubled() -> Int {
         count * 2
       }
       """,
@@ -132,8 +132,8 @@ final class GraphComputedMacroTests: XCTestCase {
         }
 
         @GraphIgnored
-        private static let _doubled: GraphComputedGlobalBacking<Int> = .init(name: "doubled") { context in
-          _compute_doubled(&context)
+        private static let _doubled: GraphComputedGlobalBacking<Int> = .init(name: "doubled") {
+          _compute_doubled()
         }
 
         @GraphIgnored
@@ -142,7 +142,7 @@ final class GraphComputedMacroTests: XCTestCase {
         }
 
         @GraphIgnored
-        private static func _compute_doubled(_ context: inout Computed<Int>.Context) -> Int {
+        private static func _compute_doubled() -> Int {
           count * 2
         }
       }

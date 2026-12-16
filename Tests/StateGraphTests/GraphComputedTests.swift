@@ -6,6 +6,15 @@ import StateGraph
 struct GraphComputedTests {
 
   @Test
+  func contextResolvesToTheOriginalProperty() {
+    let model = ContextModel()
+    #expect(model.doubled == 4)
+    model.context = 3
+    #expect(model.doubled == 6)
+    #expect(ContextModel.tripled == 12)
+  }
+
+  @Test
   func projectedNodeDoesNotRetainItsOwner() {
     var model: ComputedBodyModel? = ComputedBodyModel()
     weak let owner = model
@@ -151,6 +160,14 @@ nonisolated private var nonisolatedTopLevelComputedBodyDoubled: Int {
 
 private var nonisolatedTopLevelComputedBodyDoubledComputeCount: Int {
   nonisolatedTopLevelComputedBodyComputeCount.withLock { $0 }
+}
+
+private final class ContextModel {
+  @GraphStored var context = 2
+  @GraphComputed var doubled: Int { context * 2 }
+
+  static let context = 4
+  @GraphComputed static var tripled: Int { context * 3 }
 }
 
 /// Counts evaluations independently of the tracked source value.
