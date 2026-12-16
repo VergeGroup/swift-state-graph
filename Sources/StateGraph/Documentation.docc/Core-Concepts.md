@@ -275,6 +275,31 @@ The macro creates a node on first access and exposes it through `$fullName` or
 `$initials`. It supports class instance, global, and static properties. Instance
 nodes refer weakly to their owner; the owner must remain alive when you evaluate them.
 
+### Reading a Main Actor Property
+
+```swift
+@MainActor
+final class Counter {
+  @GraphStored var count = 1
+  @GraphComputed var doubled: Int { count * 2 }
+}
+```
+
+The macro recognizes an explicit `@MainActor` on the property or its enclosing type.
+When isolation comes from a superclass or the target's default isolation setting,
+annotate the property explicitly. A `nonisolated` property opts out of the enclosing
+type's isolation.
+
+Here `counter.$doubled` is a `Computed<Int>`. The result must be `Sendable`.
+From another actor, use `await counter.doubled` to read the property.
+
+The projected node itself does not carry actor isolation. Read it and its
+dependents on the main actor. A cached read can succeed elsewhere, but the next
+invalidation can cause the same read to evaluate the body and trap. Graph reads
+are synchronous and never dispatch the body to the main actor. For cross-actor
+reads of the projected node, use `@GraphComputed(.manual)` with a rule that can
+safely run on any executor.
+
 ### Initializing a Node Explicitly
 
 Use `@GraphComputed(.manual)` when you need an explicit capture list, computation context,

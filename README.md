@@ -227,6 +227,11 @@ Read-only values derived from other nodes. They:
 `nonisolated` global, and static properties are supported. An instance node uses
 its owner's property body, so keep that owner alive while using the projected node.
 
+With an explicit `@MainActor` on the class or property, the result must be
+`Sendable` and `$doubled` still exposes a `Computed<Int>`. Read the node and its
+dependents on the main actor. Evaluating the body on another executor traps.
+From another actor, use `await counter.doubled`.
+
 ### Explicit Nodes (`@GraphComputed(.manual)`)
 
 Use `@GraphComputed(.manual)` when you initialize the node yourself, for example to

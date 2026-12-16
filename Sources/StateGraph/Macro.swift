@@ -1,8 +1,12 @@
 /// Caches a computed property's body in a lazily created `Computed` node.
 ///
 /// Reads track graph dependencies and reuse the cached value until a dependency changes.
-/// The projected `$value` property exposes the node. Supports class instance, global,
-/// and static properties with a synchronous, read-only body. Requires Swift 6.4.
+/// Supports class instance, global, and static properties with a synchronous, read-only
+/// body. Requires Swift 6.4. Keep the instance alive when reading its projected node.
+///
+/// For explicit `@MainActor` isolation, the result must be `Sendable`. Read the
+/// projected `Computed` and its dependents on the main actor. Evaluating the body
+/// on another executor triggers a runtime precondition failure.
 ///
 /// ```swift
 /// @GraphComputed var doubled: Int { count * 2 }

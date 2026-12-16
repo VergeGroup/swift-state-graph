@@ -31,14 +31,19 @@ public struct GraphComputedMacro: PeerMacro, BodyMacro {
       }
     }
 
+    let enclosingType = context.lexicalContext.first { $0.isProtocol(DeclGroupSyntax.self) }
+    let nonisolated = variable.modifiers.contains { $0.name.tokenKind == .keyword(.nonisolated) }
+    let mainActor = !nonisolated && usesMainActor(variable, enclosingType: enclosingType)
+    let actorAttribute = mainActor ? "@MainActor " : ""
+    let isolation = nonisolated ? "nonisolated " : ""
     let name = variable.name
+
+    let nameLabel = mainActor ? "mainActorName" : "name"
     let projection = try VariableDeclSyntax("var $\(raw: name): Computed<\(type)>")
       .inheritAccessControl(with: variable)
       .trimmed
 
-    if !variable.isStatic,
-       let enclosingType = context.lexicalContext.first(where: { $0.isProtocol(DeclGroupSyntax.self) })
-    {
+    if !variable.isStatic, let enclosingType {
       guard let owner = enclosingType.as(ClassDeclSyntax.self) else {
         throw Error.requiresClassOwner
       }
@@ -46,19 +51,19 @@ public struct GraphComputedMacro: PeerMacro, BodyMacro {
       return [
         """
         @GraphIgnored
-        private let _\(raw: name): GraphComputedBacking<\(ownerType), \(type)> = .init(name: "\(raw: name)", ownerType: \(ownerType).self) { owner in
+        private let _\(raw: name): GraphComputedBacking<\(ownerType), \(type)> = .init(\(raw: nameLabel): "\(raw: name)", ownerType: \(ownerType).self) { owner in
           owner._compute_\(raw: name)()
         }
         """,
         """
         @GraphIgnored
-        \(projection) {
+        \(raw: actorAttribute)\(raw: isolation)\(projection) {
           _\(raw: name).node(owner: self)
         }
         """,
         """
         @GraphIgnored
-        private func _compute_\(raw: name)() -> \(type) {
+        \(raw: actorAttribute)private \(raw: isolation)func _compute_\(raw: name)() -> \(type) {
         \(body.trimmed)
         }
         """,
@@ -69,23 +74,38 @@ public struct GraphComputedMacro: PeerMacro, BodyMacro {
     return [
       """
       @GraphIgnored
-      private \(raw: staticModifier)let _\(raw: name): GraphComputedGlobalBacking<\(type)> = .init(name: "\(raw: name)") {
+      private \(raw: staticModifier)let _\(raw: name): GraphComputedGlobalBacking<\(type)> = .init(\(raw: nameLabel): "\(raw: name)") {
         _compute_\(raw: name)()
       }
       """,
       """
       @GraphIgnored
-      \(raw: staticModifier)\(projection) {
+      \(raw: actorAttribute)\(raw: isolation)\(raw: staticModifier)\(projection) {
         _\(raw: name).node()
       }
       """,
       """
       @GraphIgnored
-      private \(raw: staticModifier)func _compute_\(raw: name)() -> \(type) {
+      \(raw: actorAttribute)private \(raw: isolation)\(raw: staticModifier)func _compute_\(raw: name)() -> \(type) {
       \(body.trimmed)
       }
       """,
     ]
+  }
+
+  private static func usesMainActor(
+    _ variable: VariableDeclSyntax, enclosingType: Syntax?
+  ) -> Bool {
+    func hasMainActor(_ attributes: AttributeListSyntax) -> Bool {
+      attributes.contains { element in
+        guard let name = element.as(AttributeSyntax.self)?.attributeName.trimmedDescription
+        else { return false }
+        return name == "MainActor" || name == "Swift.MainActor" || name == "_Concurrency.MainActor"
+      }
+    }
+    if hasMainActor(variable.attributes) { return true }
+    guard let owner = enclosingType?.asProtocol(DeclGroupSyntax.self) else { return false }
+    return hasMainActor(owner.attributes)
   }
 
   public static func expansion(
@@ -99,6 +119,10 @@ public struct GraphComputedMacro: PeerMacro, BodyMacro {
       return []
     }
 
+    // The node captures its owner weakly. A temporary owner must survive the read.
+    if !variable.isStatic, context.lexicalContext.contains(where: { $0.is(ClassDeclSyntax.self) }) {
+      return ["return Swift.withExtendedLifetime(self) { self.$\(raw: variable.name).wrappedValue }"]
+    }
     return ["return $\(raw: variable.name).wrappedValue"]
   }
 
