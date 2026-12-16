@@ -1,10 +1,40 @@
+/// Caches a computed property's body in a lazily created `Computed` node.
+///
+/// Reads track graph dependencies and reuse the cached value until a dependency changes.
+/// Supports class instance, global, and static properties with a synchronous, read-only
+/// body. Requires Swift 6.4. Keep the instance alive when reading its projected node.
+///
+/// The projected `Computed` can evaluate on any executor. Swift checks the body
+/// as `nonisolated`. On an actor-isolated class, mark thread-safe graph inputs
+/// `nonisolated` so the body can read them. Mark this property `nonisolated` too
+/// to expose both its getter and its projection outside the actor.
+///
+/// ```swift
+/// @GraphComputed var doubled: Int { count * 2 }
+/// ```
+@attached(peer, names: prefixed(`$`), prefixed(_), prefixed(_compute_))
+@attached(body)
+public macro GraphComputed() = #externalMacro(module: "StateGraphMacro", type: "GraphComputedMacro")
 
+/// Selects how a computed property receives its node.
+public enum GraphComputedMode: Sendable {
+  /// Initialize the projected `$value` node yourself.
+  case manual
+}
 
-@attached(accessor, names: named(get), named(set))
+/// Exposes the value of a `Computed` node that you initialize through `$value`.
+///
+/// Use this form when the node needs an explicit capture list, a custom computation
+/// context, or ownership independent of the enclosing model. Declare the property
+/// without a body and initialize its projected node in the enclosing initializer.
+///
+/// ```swift
+/// @GraphComputed(.manual) var doubled: Int
+/// // In init: $doubled = .init { [count = $count] _ in count.wrappedValue * 2 }
+/// ```
+@attached(accessor, names: named(get))
 @attached(peer, names: prefixed(`$`))
-public macro GraphComputed() = #externalMacro(module: "StateGraphMacro", type: "ComputedMacro")
-
-
+public macro GraphComputed(_ mode: GraphComputedMode) = #externalMacro(module: "StateGraphMacro", type: "GraphComputedManualMacro")
 
 @attached(peer)
 public macro GraphIgnored() = #externalMacro(module: "StateGraphMacro", type: "IgnoredMacro")

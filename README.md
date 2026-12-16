@@ -22,17 +22,15 @@ print(
 
 ## Quick Start
 
+The computed-property syntax below requires Swift 6.4.
+
 ```swift
 import StateGraph
 
 final class Counter {
   @GraphStored var count = 0
-  @GraphComputed var isEven: Bool
-
-  init() {
-    $isEven = .init { [$count] _ in
-      $count.wrappedValue % 2 == 0
-    }
+  @GraphComputed var isEven: Bool {
+    count % 2 == 0
   }
 }
 
@@ -55,12 +53,8 @@ Computed properties automatically track their dependencies and update when sourc
 ```swift
 @GraphStored var firstName: String = "John"
 @GraphStored var lastName: String = "Doe"
-@GraphComputed var fullName: String
-
-init() {
-  $fullName = .init { [$firstName, $lastName] _ in
-    "\($firstName.wrappedValue) \($lastName.wrappedValue)"
-  }
+@GraphComputed var fullName: String {
+  "\(firstName) \(lastName)"
 }
 // Change firstName → fullName updates automatically
 ```
@@ -102,9 +96,8 @@ Migrate from `@Observable` and gain automatic computed property updates:
 // After: Automatic reactivity
 final class UserViewModel {
   @GraphStored var name: String = ""
-  @GraphComputed var isValid: Bool
-  init() {
-    $isValid = .init { [$name] _ in !$name.wrappedValue.isEmpty }
+  @GraphComputed var isValid: Bool {
+    !name.isEmpty
   }
 }
 ```
@@ -225,9 +218,46 @@ Read-only values derived from other nodes. They:
 - Cache results until invalidated
 
 ```swift
-@GraphComputed var doubled: Int
-$doubled = .init { [$count] _ in $count.wrappedValue * 2 }
+@GraphComputed var doubled: Int {
+  count * 2
+}
 ```
+
+`$doubled` exposes the cached `Computed<Int>` node. Class instance, global,
+`nonisolated` global, and static properties are supported. An instance node uses
+its owner's property body, so keep that owner alive while using the projected node.
+
+A `Computed` node can evaluate on any executor. Swift checks the property body
+as `nonisolated`. In a main-actor model, expose the graph inputs and any properties
+you want to read from other actors as `nonisolated`:
+
+```swift
+@MainActor
+final class Counter {
+  @GraphStored nonisolated var count = 0
+  @GraphComputed nonisolated var doubled: Int { count * 2 }
+}
+```
+
+### Explicit Nodes (`@GraphComputed(.manual)`)
+
+Use `@GraphComputed(.manual)` when you initialize the node yourself, for example to
+choose a capture list or use `Computed.Context`. This form also works with Swift 6.3.
+
+```swift
+final class Counter {
+  @GraphStored var count: Int = 0
+  @GraphComputed(.manual) var doubled: Int
+
+  init() {
+    $doubled = .init { [count = $count] _ in count.wrappedValue * 2 }
+  }
+}
+```
+
+**Migration:** Existing body-less `@GraphComputed` declarations become
+`@GraphComputed(.manual)`; their `$value` initialization remains the same. Alternatively,
+move the calculation into a property body and use the new `@GraphComputed` syntax.
 
 ### Reactive Tracking
 
@@ -293,10 +323,8 @@ Use `GraphObject` protocol for environment propagation:
 ```swift
 final class AppState: GraphObject {
   @GraphStored var user: User?
-  @GraphComputed var isLoggedIn: Bool
-
-  init() {
-    $isLoggedIn = .init { [$user] _ in $user.wrappedValue != nil }
+  @GraphComputed var isLoggedIn: Bool {
+    user != nil
   }
 }
 

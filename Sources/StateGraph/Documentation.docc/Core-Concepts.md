@@ -60,7 +60,7 @@ final class AppSettings {
   @GraphUserDefault("userName")
   var userName: String = ""
 
-  @GraphComputed
+  @GraphComputed(.manual)
   var welcomeMessage: String
 
   init() {
@@ -247,7 +247,7 @@ print(fullName.wrappedValue) // "Jane Doe"
 
 ### Using the @GraphComputed Macro
 
-For properties in classes, use the `@GraphComputed` macro:
+With Swift 6.4, use `@GraphComputed` on a synchronous, read-only property body:
 
 ```swift
 final class PersonViewModel {
@@ -258,26 +258,68 @@ final class PersonViewModel {
   var lastName: String = ""
   
   @GraphComputed
-  var fullName: String
+  var fullName: String {
+    "\(firstName) \(lastName)"
+  }
   
   @GraphComputed
-  var initials: String
-  
+  var initials: String {
+    let first = firstName.first?.uppercased() ?? ""
+    let last = lastName.first?.uppercased() ?? ""
+    return "\(first)\(last)"
+  }
+}
+```
+
+The macro creates a node on first access and exposes it through `$fullName` or
+`$initials`. It supports class instance, global, and static properties. Instance
+nodes refer weakly to their owner; the owner must remain alive when you evaluate them.
+
+### Computing Values in a Main Actor Model
+
+A ``Computed`` node can evaluate synchronously on any executor. Swift checks the
+calculation in a `nonisolated` function, even when the getter belongs to an
+`@MainActor` class. Reading actor-isolated state in the calculation is a compile-time
+error.
+
+```swift
+@MainActor
+final class Counter {
+  @GraphStored nonisolated var count = 1
+  @GraphComputed nonisolated var doubled: Int { count * 2 }
+  @GraphComputed var total: Int { count + doubled }
+}
+```
+
+Here `count`, `doubled`, and `$doubled` can be read synchronously from other
+actors. The `total` and `$total` getters inherit the class's main actor isolation.
+Once obtained, the projected `Computed<Int>` can still recompute on another
+executor because its calculation only reads `nonisolated` inputs.
+
+Keep values that require main actor access in an ordinary actor-isolated Swift
+property. Use `nonisolated` only for inputs that are safe to access concurrently.
+
+### Initializing a Node Explicitly
+
+Use `@GraphComputed(.manual)` when you need an explicit capture list, computation context,
+or a projected node that can outlive its owner. This form also works with Swift 6.3:
+
+```swift
+final class PersonViewModel {
+  @GraphStored var firstName: String = ""
+  @GraphStored var lastName: String = ""
+  @GraphComputed(.manual) var fullName: String
+
   init() {
-    // Define how fullName is computed
-    self.$fullName = .init { [$firstName, $lastName] _ in
-      "\($firstName.wrappedValue) \($lastName.wrappedValue)"
-    }
-    
-    // Define how initials is computed
-    self.$initials = .init { [$firstName, $lastName] _ in
-      let first = $firstName.wrappedValue.first?.uppercased() ?? ""
-      let last = $lastName.wrappedValue.first?.uppercased() ?? ""
-      return "\(first)\(last)"
+    $fullName = .init { [firstName = $firstName, lastName = $lastName] _ in
+      "\(firstName.wrappedValue) \(lastName.wrappedValue)"
     }
   }
 }
 ```
+
+For existing body-less `@GraphComputed` declarations, add `(.manual)` or move the
+calculation into the property body.
 
 ### Characteristics of Computed Nodes
 
@@ -299,17 +341,14 @@ The power of Swift State Graph lies in its automatic dependency tracking system:
 
 ### Dependency Declaration
 
-In computed properties, you should capture dependencies in the closure's capture list:
+Dependencies are registered when a computation reads graph values, including globals.
+The `@GraphComputed` body can read properties directly. When initializing an explicit
+node, capturing nodes instead of `self` allows the computation to outlive its owner:
 
 ```swift
-// ✅ Correct: Dependencies explicitly captured
+// The computation retains the dependency nodes.
 self.$computed = .init { [$dependency1, $dependency2] _ in
   $dependency1.wrappedValue + $dependency2.wrappedValue
-}
-
-// ❌ Incorrect: Dependencies not captured (may not be tracked)
-self.$computed = .init { _ in
-  dependency1 + dependency2  // Global access - not tracked
 }
 ```
 
@@ -325,13 +364,13 @@ final class ShoppingCartViewModel {
   @GraphStored
   var taxRate: Double = 0.08
   
-  @GraphComputed
+  @GraphComputed(.manual)
   var subtotal: Double
   
-  @GraphComputed
+  @GraphComputed(.manual)
   var tax: Double
   
-  @GraphComputed
+  @GraphComputed(.manual)
   var total: Double
   
   init() {

@@ -4,6 +4,13 @@
 import CompilerPluginSupport
 import PackageDescription
 
+// SwiftSyntax 604 supports body macros on computed properties.
+#if compiler(>=6.4)
+let swiftSyntaxVersions: Range<Version> = "604.0.0"..<"605.0.0"
+#else
+let swiftSyntaxVersions: Range<Version> = "603.0.0"..<"605.0.0"
+#endif
+
 let package = Package(
   name: "swift-state-graph",
   platforms: [
@@ -37,7 +44,7 @@ let package = Package(
   ],
   dependencies: [
     .package(url: "https://github.com/VergeGroup/swift-typed-identifier.git", from: "2.0.4"),
-    .package(url: "https://github.com/swiftlang/swift-syntax.git", "603.0.0"..<"605.0.0"),
+    .package(url: "https://github.com/swiftlang/swift-syntax.git", swiftSyntaxVersions),
   ],
   targets: [
     .macro(

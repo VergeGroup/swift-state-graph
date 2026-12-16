@@ -236,7 +236,7 @@ final class Author: TypedIdentifiable, Sendable {
   @GraphStored var name: String
   
   // Computed property for posts by this author
-  @GraphComputed var posts: [Post]
+  @GraphComputed(.manual) var posts: [Post]
   
   init(id: String, name: String, store: NormalizedStore) {
     let typedID = TypedID(id)
@@ -280,7 +280,7 @@ final class Post: TypedIdentifiable, Sendable {
   @GraphStored var tagIds: Set<Tag.TypedID>
   
   // Computed property for related tags
-  @GraphComputed var tags: [Tag]
+  @GraphComputed(.manual) var tags: [Tag]
   
   init(id: String, title: String, store: NormalizedStore) {
     self.typedID = .init(id)
@@ -302,7 +302,7 @@ final class Tag: TypedIdentifiable, Sendable {
   @GraphStored var name: String
   
   // Computed property for posts with this tag
-  @GraphComputed var posts: [Post]
+  @GraphComputed(.manual) var posts: [Post]
   
   init(id: String, name: String, store: NormalizedStore) {
     let typedID = TypedID(id)
@@ -332,9 +332,9 @@ final class User: TypedIdentifiable, Sendable {
   @GraphStored var email: String
   @GraphStored var followerIds: Set<User.TypedID>
   
-  @GraphComputed var posts: [Post]
-  @GraphComputed var followers: [User]
-  @GraphComputed var followerCount: Int
+  @GraphComputed(.manual) var posts: [Post]
+  @GraphComputed(.manual) var followers: [User]
+  @GraphComputed(.manual) var followerCount: Int
   
   init(id: String, name: String, email: String, store: NormalizedStore) {
     let typedID = TypedID(id)
@@ -369,9 +369,9 @@ final class Post: TypedIdentifiable, Sendable {
   
   let authorId: User.TypedID
   
-  @GraphComputed var author: User?
-  @GraphComputed var comments: [Comment]
-  @GraphComputed var commentCount: Int
+  @GraphComputed(.manual) var author: User?
+  @GraphComputed(.manual) var comments: [Comment]
+  @GraphComputed(.manual) var commentCount: Int
   
   init(id: String, title: String, content: String, authorId: User.TypedID, store: NormalizedStore) {
     let typedID = TypedID(id)
@@ -405,8 +405,8 @@ final class Comment: TypedIdentifiable, Sendable {
   let postId: Post.TypedID
   let authorId: User.TypedID
   
-  @GraphComputed var author: User?
-  @GraphComputed var post: Post?
+  @GraphComputed(.manual) var author: User?
+  @GraphComputed(.manual) var post: Post?
   
   init(id: String, text: String, postId: Post.TypedID, authorId: User.TypedID, store: NormalizedStore) {
     self.typedID = .init(id)
@@ -473,8 +473,8 @@ final class FeedViewModel {
   let store: NormalizedStore
   let currentUserId: User.TypedID
   
-  @GraphComputed var feedPosts: [Post]
-  @GraphComputed var trendingPosts: [Post]
+  @GraphComputed(.manual) var feedPosts: [Post]
+  @GraphComputed(.manual) var trendingPosts: [Post]
   
   init(store: NormalizedStore, currentUserId: User.TypedID) {
     self.store = store
@@ -509,8 +509,8 @@ Keep UI state synchronized with normalized data:
 final class PostDetailViewModel {
   @GraphStored var selectedPostId: Post.TypedID?
   
-  @GraphComputed var selectedPost: Post?
-  @GraphComputed var relatedPosts: [Post]
+  @GraphComputed(.manual) var selectedPost: Post?
+  @GraphComputed(.manual) var relatedPosts: [Post]
   
   init(store: NormalizedStore) {
     self.$selectedPost = .init { [$selectedPostId] _ in

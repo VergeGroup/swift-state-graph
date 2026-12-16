@@ -27,7 +27,7 @@ final class User: TypedIdentifiable, Sendable {
   @GraphStored
   var age: Int
   
-  @GraphComputed
+  @GraphComputed(.manual)
   var posts: [Post]
   
   init(
@@ -70,10 +70,10 @@ final class Post: TypedIdentifiable, Hashable, Sendable {
   
   let createdAt: Date = .init()
   
-  @GraphComputed
+  @GraphComputed(.manual)
   var allComments: [Comment]
   
-  @GraphComputed
+  @GraphComputed(.manual)
   var activeComments: [Comment]
   
   init(
