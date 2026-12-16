@@ -4,9 +4,10 @@
 /// Supports class instance, global, and static properties with a synchronous, read-only
 /// body. Requires Swift 6.4. Keep the instance alive when reading its projected node.
 ///
-/// For explicit `@MainActor` isolation, the result must be `Sendable`. Read the
-/// projected `Computed` and its dependents on the main actor. Evaluating the body
-/// on another executor triggers a runtime precondition failure.
+/// The projected `Computed` can evaluate on any executor. Swift checks the body
+/// as `nonisolated`. On an actor-isolated class, mark thread-safe graph inputs
+/// `nonisolated` so the body can read them. Mark this property `nonisolated` too
+/// to expose both its getter and its projection outside the actor.
 ///
 /// ```swift
 /// @GraphComputed var doubled: Int { count * 2 }

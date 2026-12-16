@@ -32,13 +32,12 @@ public struct GraphComputedMacro: PeerMacro, BodyMacro {
     }
 
     let enclosingType = context.lexicalContext.first { $0.isProtocol(DeclGroupSyntax.self) }
+    // Only the projection follows the property's isolation. A Computed node can
+    // evaluate its rule synchronously on any executor, even after it escapes.
     let nonisolated = variable.modifiers.contains { $0.name.tokenKind == .keyword(.nonisolated) }
-    let mainActor = !nonisolated && usesMainActor(variable, enclosingType: enclosingType)
-    let actorAttribute = mainActor ? "@MainActor " : ""
     let isolation = nonisolated ? "nonisolated " : ""
     let name = variable.name
 
-    let nameLabel = mainActor ? "mainActorName" : "name"
     let projection = try VariableDeclSyntax("var $\(raw: name): Computed<\(type)>")
       .inheritAccessControl(with: variable)
       .trimmed
@@ -51,19 +50,19 @@ public struct GraphComputedMacro: PeerMacro, BodyMacro {
       return [
         """
         @GraphIgnored
-        private let _\(raw: name): GraphComputedBacking<\(ownerType), \(type)> = .init(\(raw: nameLabel): "\(raw: name)", ownerType: \(ownerType).self) { owner in
+        private let _\(raw: name): GraphComputedBacking<\(ownerType), \(type)> = .init(name: "\(raw: name)", ownerType: \(ownerType).self) { owner in
           owner._compute_\(raw: name)()
         }
         """,
         """
         @GraphIgnored
-        \(raw: actorAttribute)\(raw: isolation)\(projection) {
+        \(raw: isolation)\(projection) {
           _\(raw: name).node(owner: self)
         }
         """,
         """
         @GraphIgnored
-        \(raw: actorAttribute)private \(raw: isolation)func _compute_\(raw: name)() -> \(type) {
+        private nonisolated func _compute_\(raw: name)() -> \(type) {
         \(body.trimmed)
         }
         """,
@@ -74,38 +73,23 @@ public struct GraphComputedMacro: PeerMacro, BodyMacro {
     return [
       """
       @GraphIgnored
-      private \(raw: staticModifier)let _\(raw: name): GraphComputedGlobalBacking<\(type)> = .init(\(raw: nameLabel): "\(raw: name)") {
+      private \(raw: staticModifier)let _\(raw: name): GraphComputedGlobalBacking<\(type)> = .init(name: "\(raw: name)") {
         _compute_\(raw: name)()
       }
       """,
       """
       @GraphIgnored
-      \(raw: actorAttribute)\(raw: isolation)\(raw: staticModifier)\(projection) {
+      \(raw: isolation)\(raw: staticModifier)\(projection) {
         _\(raw: name).node()
       }
       """,
       """
       @GraphIgnored
-      \(raw: actorAttribute)private \(raw: isolation)\(raw: staticModifier)func _compute_\(raw: name)() -> \(type) {
+      private nonisolated \(raw: staticModifier)func _compute_\(raw: name)() -> \(type) {
       \(body.trimmed)
       }
       """,
     ]
-  }
-
-  private static func usesMainActor(
-    _ variable: VariableDeclSyntax, enclosingType: Syntax?
-  ) -> Bool {
-    func hasMainActor(_ attributes: AttributeListSyntax) -> Bool {
-      attributes.contains { element in
-        guard let name = element.as(AttributeSyntax.self)?.attributeName.trimmedDescription
-        else { return false }
-        return name == "MainActor" || name == "Swift.MainActor" || name == "_Concurrency.MainActor"
-      }
-    }
-    if hasMainActor(variable.attributes) { return true }
-    guard let owner = enclosingType?.asProtocol(DeclGroupSyntax.self) else { return false }
-    return hasMainActor(owner.attributes)
   }
 
   public static func expansion(

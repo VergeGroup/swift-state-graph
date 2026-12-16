@@ -227,10 +227,17 @@ Read-only values derived from other nodes. They:
 `nonisolated` global, and static properties are supported. An instance node uses
 its owner's property body, so keep that owner alive while using the projected node.
 
-With an explicit `@MainActor` on the class or property, the result must be
-`Sendable` and `$doubled` still exposes a `Computed<Int>`. Read the node and its
-dependents on the main actor. Evaluating the body on another executor traps.
-From another actor, use `await counter.doubled`.
+A `Computed` node can evaluate on any executor. Swift checks the property body
+as `nonisolated`. In a main-actor model, expose the graph inputs and any properties
+you want to read from other actors as `nonisolated`:
+
+```swift
+@MainActor
+final class Counter {
+  @GraphStored nonisolated var count = 0
+  @GraphComputed nonisolated var doubled: Int { count * 2 }
+}
+```
 
 ### Explicit Nodes (`@GraphComputed(.manual)`)
 

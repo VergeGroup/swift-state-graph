@@ -37,7 +37,7 @@ final class GraphComputedMacroTests: XCTestCase {
         }
 
         @GraphIgnored
-        private func _compute_doubled() -> Int {
+        private nonisolated func _compute_doubled() -> Int {
           count * 2
         }
       }
@@ -76,7 +76,7 @@ final class GraphComputedMacroTests: XCTestCase {
         }
 
         @GraphIgnored
-        private func _compute_doubled() -> Int {
+        private nonisolated func _compute_doubled() -> Int {
           count * 2
         }
       }
@@ -110,7 +110,7 @@ final class GraphComputedMacroTests: XCTestCase {
       }
 
       @GraphIgnored
-      private func _compute_doubled() -> Int {
+      private nonisolated func _compute_doubled() -> Int {
         count * 2
       }
       """,
@@ -146,7 +146,7 @@ final class GraphComputedMacroTests: XCTestCase {
         }
 
         @GraphIgnored
-        private static func _compute_doubled() -> Int {
+        private nonisolated static func _compute_doubled() -> Int {
           count * 2
         }
       }

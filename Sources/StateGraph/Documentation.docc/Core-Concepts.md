@@ -275,30 +275,29 @@ The macro creates a node on first access and exposes it through `$fullName` or
 `$initials`. It supports class instance, global, and static properties. Instance
 nodes refer weakly to their owner; the owner must remain alive when you evaluate them.
 
-### Reading a Main Actor Property
+### Computing Values in a Main Actor Model
+
+A ``Computed`` node can evaluate synchronously on any executor. Swift checks the
+calculation in a `nonisolated` function, even when the getter belongs to an
+`@MainActor` class. Reading actor-isolated state in the calculation is a compile-time
+error.
 
 ```swift
 @MainActor
 final class Counter {
-  @GraphStored var count = 1
-  @GraphComputed var doubled: Int { count * 2 }
+  @GraphStored nonisolated var count = 1
+  @GraphComputed nonisolated var doubled: Int { count * 2 }
+  @GraphComputed var total: Int { count + doubled }
 }
 ```
 
-The macro recognizes an explicit `@MainActor` on the property or its enclosing type.
-When isolation comes from a superclass or the target's default isolation setting,
-annotate the property explicitly. A `nonisolated` property opts out of the enclosing
-type's isolation.
+Here `count`, `doubled`, and `$doubled` can be read synchronously from other
+actors. The `total` and `$total` getters inherit the class's main actor isolation.
+Once obtained, the projected `Computed<Int>` can still recompute on another
+executor because its calculation only reads `nonisolated` inputs.
 
-Here `counter.$doubled` is a `Computed<Int>`. The result must be `Sendable`.
-From another actor, use `await counter.doubled` to read the property.
-
-The projected node itself does not carry actor isolation. Read it and its
-dependents on the main actor. A cached read can succeed elsewhere, but the next
-invalidation can cause the same read to evaluate the body and trap. Graph reads
-are synchronous and never dispatch the body to the main actor. For cross-actor
-reads of the projected node, use `@GraphComputed(.manual)` with a rule that can
-safely run on any executor.
+Keep values that require main actor access in an ordinary actor-isolated Swift
+property. Use `nonisolated` only for inputs that are safe to access concurrently.
 
 ### Initializing a Node Explicitly
 

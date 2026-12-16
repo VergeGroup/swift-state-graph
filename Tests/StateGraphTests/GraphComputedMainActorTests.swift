@@ -5,52 +5,41 @@ import Testing
 @Suite
 struct GraphComputedMainActorTests {
   @Test @MainActor
-  func cachedReadsAndTransactionsStayOnMainActor() {
+  func detachedReadsRecomputeAfterInvalidation() async {
     let model = MainActorCounter()
     let node: Computed<Int> = model.$doubled
-    #expect(node === model.$doubled)
-    #expect(model.evaluations == 0)
     #expect(model.doubled == 2)
-    #expect(node.wrappedValue == 2)
-    #expect(model.evaluations == 1)
+    #expect(node === model.$doubled)
 
-    withGraphTransaction {
+    let result = await Task.detached {
       model.count = 3
-      #expect(model.doubled == 6)
-    }
-    #expect(node.wrappedValue == 6)
-    #expect(model.total == 9)
-    model.count = 4
-    #expect(model.total == 12)
-  }
-
-  @Test
-  nonisolated func explicitNonisolatedUsesOrdinaryNode() async {
-    let model = await MainActorCounter()
-    let node: Computed<Int> = model.$constant
-    #expect(node.wrappedValue == 7)
-    let doubled = await model.doubled
-    #expect(doubled == 2)
+      let value = node.wrappedValue
+      model.count = 4
+      return (value, model.doubled, model.$doubled === node)
+    }.value
+    #expect(result.0 == 6)
+    #expect(result.1 == 8)
+    #expect(result.2)
+    #expect(model.doubled == 8)
   }
 
   @Test @MainActor
-  func staticAndPropertyIsolation() {
-    #expect(MainActorCounter.answer == 42)
-    let model = PropertyIsolatedModel()
-    #expect(model.answer == 42)
-    #expect(globalAnswer == 42)
+  func isolatedGetterStillProducesAnOrdinaryNode() async {
+    let model = MainActorCounter()
+    let node = model.$total
+    let result = await Task.detached { node.wrappedValue }.value
+    #expect(result == 3)
+    withGraphTransaction {
+      model.count = 3
+      #expect(model.total == 9)
+    }
+    #expect(model.total == 9)
   }
 
-  @Test
-  func offActorEvaluationFailsBeforeRunningTheBody() async {
-    await #expect(processExitsWith: .failure) {
-      let model = await MainActorCounter()
-      let node = await model.$answerWithoutChecks
-      await Task.detached {
-        _ = node.wrappedValue
-      }.value
-      withExtendedLifetime(model) {}
-    }
+  @Test @MainActor
+  func resultDoesNotRequireSendable() {
+    let model = MainActorCounter()
+    #expect(model.reference === model.$reference.wrappedValue)
   }
 
   @Test @MainActor
@@ -66,28 +55,13 @@ struct GraphComputedMainActorTests {
   }
 }
 
+private final class Reference {}
+
 @MainActor
 private final class MainActorCounter {
-  @GraphStored var count = 1
-  var evaluations = 0
-
-  @GraphComputed var doubled: Int {
-    MainActor.preconditionIsolated()
-    evaluations += 1
-    return count * 2
-  }
-
-  @GraphComputed var answerWithoutChecks: Int { 42 }
+  @GraphStored nonisolated var count = 1
+  @GraphComputed nonisolated var doubled: Int { count * 2 }
   @GraphComputed var total: Int { count + doubled }
-  @GraphComputed nonisolated var constant: Int { 7 }
-  @GraphComputed static var answer: Int { isolatedAnswer() }
+  @GraphComputed var reference: Reference { Reference() }
 }
-
-@MainActor @GraphComputed private var globalAnswer: Int { isolatedAnswer() }
-
-private final class PropertyIsolatedModel {
-  @MainActor @GraphComputed var answer: Int { isolatedAnswer() }
-}
-
-@MainActor private func isolatedAnswer() -> Int { 42 }
 #endif
