@@ -1,21 +1,14 @@
-import MacroTesting
+import SwiftSyntaxMacros
 import SwiftSyntaxMacrosTestSupport
 import XCTest
 @testable import StateGraphMacro
 
 final class GraphComputedNodeMacroTests: XCTestCase {
 
-  override func invokeTest() {
-    withMacroTesting(
-      record: false,
-      macros: ["GraphComputedNode": GraphComputedNodeMacro.self]
-    ) {
-      super.invokeTest()
-    }
-  }
+  private let macros: [String: Macro.Type] = ["GraphComputedNode": GraphComputedNodeMacro.self]
 
   func test_explicit_node_keeps_projected_initialization() {
-    assertMacro {
+    assertMacroExpansion(
       """
       final class Model {
         @GraphComputedNode
@@ -25,9 +18,8 @@ final class GraphComputedNodeMacroTests: XCTestCase {
           $doubled = node
         }
       }
-      """
-    } expansion: {
-      """
+      """,
+      expandedSource: """
       final class Model {
         var doubled: Int {
           get {
@@ -41,20 +33,21 @@ final class GraphComputedNodeMacroTests: XCTestCase {
           $doubled = node
         }
       }
-      """
-    }
+      """,
+      macros: macros,
+      indentationWidth: .spaces(2)
+    )
   }
 
   func test_public_projection_preserves_access_control() {
-    assertMacro {
+    assertMacroExpansion(
       """
       public struct Model {
         @GraphComputedNode
         public var doubled: Int
       }
-      """
-    } expansion: {
-      """
+      """,
+      expandedSource: """
       public struct Model {
         public var doubled: Int {
           get {
@@ -65,8 +58,10 @@ final class GraphComputedNodeMacroTests: XCTestCase {
         @GraphIgnored
           public let $doubled: Computed<Int>
       }
-      """
-    }
+      """,
+      macros: macros,
+      indentationWidth: .spaces(2)
+    )
   }
 
   func test_body_diagnostic_points_to_graph_computed() {
@@ -89,7 +84,7 @@ final class GraphComputedNodeMacroTests: XCTestCase {
           column: 3
         )
       ],
-      macros: ["GraphComputedNode": GraphComputedNodeMacro.self],
+      macros: macros,
       indentationWidth: .spaces(2)
     )
   }

@@ -12,6 +12,11 @@ import Foundation
 ///
 /// Persistence and external data sources should compose a `Stored` node rather
 /// than replacing its value storage.
+///
+/// A node created inside a `Computed` computation may receive initial assignments
+/// during that same invocation, until its value is read or `onDidSet` is registered.
+/// These assignments install the initial value without comparison, notifications,
+/// or transaction staging. Later assignments use the normal mutation pipeline.
 public final class Stored<Value: SendableMetatype>: Node, Observable, CustomDebugStringConvertible {
 
   public let lock: NodeLock
@@ -19,15 +24,29 @@ public final class Stored<Value: SendableMetatype>: Node, Observable, CustomDebu
   nonisolated(unsafe)
   private var value: Value
 
-  /// A typed staged value owned directly by this node during an outer graph transaction.
+  /// The descriptor invocation that created this node, if any. Assigned only by
+  /// `init`; ARC clears the weak reference when the invocation ends. Keeping a weak
+  /// identity prevents later evaluations from reusing permission without retaining
+  /// finished scopes or taking an extra read lock after initialization has ended.
+  nonisolated(unsafe)
+  private weak var initializationScope: StoredInitializationScope?
+
+  /// Protected by `lock`. A value read or observer registration permanently closes
+  /// initialization, including reads that do not record committed graph edges.
+  nonisolated(unsafe)
+  private var isInitializationOpen = true
+
+  /// The latest typed value staged by one transaction scope, owned by this node.
   ///
   /// The wrapper is deliberately not a reference box. `Stored` values are copyable today,
   /// but keeping the wrapper noncopyable makes its single owner explicit and lets commit
   /// consume the staged storage before publishing.
   private struct TransactionBuffer<Element>: ~Copyable {
+    var context: GraphTransactionContext
     var value: Element
 
-    init(_ value: consuming Element) {
+    init(_ value: consuming Element, context: GraphTransactionContext) {
+      self.context = context
       self.value = value
     }
 
@@ -49,22 +68,61 @@ public final class Stored<Value: SendableMetatype>: Node, Observable, CustomDebu
     var outgoingEdges: ContiguousArray<Edge> = []
   }
 
+  /// Callback work captured by one immediate assignment before its reservation ends.
+  ///
+  /// The value is already published when this work is returned. Delivering it after
+  /// the logical node reservation is released lets a same-node writer proceed while
+  /// post-publication callbacks remain active, matching immediate assignment
+  /// semantics without retaining the physical node lock.
+  private struct ImmediateMutationDelivery {
+    let oldValue: Value
+    let newValue: Value
+    let shouldNotify: Bool
+    let trackingRegistrations: Set<TrackingRegistration>
+    let outgoingEdges: ContiguousArray<Edge>
+    let didSetHandler: ((Value, Value) -> Void)?
+  }
+
   nonisolated(unsafe)
   private var transactionBuffer: TransactionBuffer<Value>?
 
-  /// A typed value detached from a particular transaction during rollback.
+  /// The staging state preceding a savepoint's first assignment to this node.
+  ///
+  /// `unstaged` is distinct from a staged optional `nil`. A saved value may belong
+  /// to any ancestor because intermediate scopes need not have touched this node.
+  private enum TransactionStagingState {
+    case unstaged
+    case staged(context: GraphTransactionContext, value: Value)
+  }
+
+  /// Typed undo state for a savepoint that has written this node.
+  ///
+  /// Read-only scopes allocate no node history. Successful scopes transfer their
+  /// undo state to a previously untouched parent; rollback restores it directly,
+  /// without invoking assignment observers or graph notifications.
+  private struct TransactionSavepoint {
+    let context: GraphTransactionContext
+    let precedingState: TransactionStagingState
+  }
+
+  nonisolated(unsafe)
+  private var transactionSavepoints: [TransactionSavepoint] = []
+
+  /// A typed value detached by rollback or superseded by a savepoint merge.
   ///
   /// Multiple cleanup operations may overlap after their writer slots are released,
-  /// so context identity keeps their node-local values distinct without moving them
-  /// into the type-erased transaction context.
-  private struct TransactionRollbackValue {
-    let context: ObjectIdentifier
+  /// so retaining each context keeps its node-local values distinct without moving
+  /// them into the type-erased transaction context. Cleanup removes this reference
+  /// before the scope releases its temporary strong participant snapshot.
+  private struct TransactionDiscardedValue {
+    let context: GraphTransactionContext
     let value: Value
   }
 
-  /// Rolled-back values waiting to be destroyed outside writer coordination.
+  /// Values waiting for the entire scope to finish restoring or merging its nodes.
+  /// Outer rollback also releases writer admission before destroying these values.
   nonisolated(unsafe)
-  private var transactionRollbackValues: [TransactionRollbackValue] = []
+  private var transactionDiscardedValues: [TransactionDiscardedValue] = []
 
   nonisolated(unsafe)
   private var transactionCommitWork: TransactionCommitWork?
@@ -74,6 +132,11 @@ public final class Stored<Value: SendableMetatype>: Node, Observable, CustomDebu
 #if canImport(Observation)
   @available(macOS 14.0, iOS 17.0, watchOS 10.0, tvOS 17.0, *)
   private let observationRegistrar = ObservationRegistrar()
+
+  /// Obtained once so Observation calls do not instantiate a key path on every read.
+  @available(macOS 14.0, iOS 17.0, watchOS 10.0, tvOS 17.0, *)
+  let observationKeyPath: KeyPath<NodeObservationRoot<Stored<Value>>, Void> & Sendable =
+    NodeObservationKeyPaths.stored(Value.self)
 #endif
 
   public var potentiallyDirty: Bool {
@@ -89,6 +152,14 @@ public final class Stored<Value: SendableMetatype>: Node, Observable, CustomDebu
 
   public var wrappedValue: Value {
     get {
+      // Close before Observation records the access: a concurrent initialization
+      // must not silently replace a value after a reader has subscribed to it.
+      if initializationScope != nil {
+        lock.lock()
+        isInitializationOpen = false
+        lock.unlock()
+      }
+
       if ThreadLocal.graphTransaction.value != nil {
         return transactionValue()
       }
@@ -98,15 +169,70 @@ public final class Stored<Value: SendableMetatype>: Node, Observable, CustomDebu
       }
     }
     set {
+      // Swift may use either an init accessor or a setter inside an initializer.
+      // Only this invocation's newly created, unread nodes accept initial values.
+      if let initializationScope,
+        initializationScope === ThreadLocal.storedInitializationScope.value
+      {
+        lock.lock()
+        if isInitializationOpen {
+          let oldValue = value
+          value = newValue
+          lock.unlock()
+
+          // An initial default may own an object with reentrant destruction behavior.
+          withExtendedLifetime(oldValue) {}
+          return
+        }
+        lock.unlock()
+      }
+
+      if initializationScope != nil {
+        lock.lock()
+        isInitializationOpen = false
+        lock.unlock()
+      }
+
+      assertGraphMutationAllowed("Stored.wrappedValue mutation")
+
       if let transaction = ThreadLocal.graphTransaction.value {
         stage(newValue, in: transaction)
         return
       }
 
-      GraphTransactionCoordinator.shared.withImmediateWrite {
-        setImmediately(newValue)
-      }
+      let coordinator = GraphTransactionCoordinator.shared
+      coordinator.withImmediateWrite(
+        to: ObjectIdentifier(self),
+        prepare: {
+          prepareImmediateMutation(newValue)
+        },
+        deliver: { delivery in
+          deliverImmediateMutation(delivery)
+        }
+      )
     }
+  }
+
+  /// Captures the implicit `oldValue` used by a generated `@GraphStored` setter.
+  ///
+  /// This accessor supports macro expansion in client modules. During initialization,
+  /// the generated capture is part of the assignment and does not expose a dependency.
+  /// Explicit reads in `willSet` or `didSet` still use `wrappedValue` and end permission.
+  /// Outside initialization this retains the ordinary tracked-read behavior.
+  public var _valueForGraphStoredAssignment: Value {
+    if let initializationScope,
+      initializationScope === ThreadLocal.storedInitializationScope.value
+    {
+      lock.lock()
+      if isInitializationOpen {
+        let oldValue = value
+        lock.unlock()
+        return oldValue
+      }
+      lock.unlock()
+    }
+
+    return wrappedValue
   }
 
   /// Returns the transaction-visible value without adding committed graph edges.
@@ -123,7 +249,7 @@ public final class Stored<Value: SendableMetatype>: Node, Observable, CustomDebu
     {
       observationRegistrar.access(
         NodeObservationRoot<Stored<Value>>(),
-        keyPath: \NodeObservationRoot<Stored<Value>>.wrappedValue
+        keyPath: observationKeyPath
       )
     }
 #endif
@@ -154,7 +280,7 @@ public final class Stored<Value: SendableMetatype>: Node, Observable, CustomDebu
     if #available(macOS 14.0, iOS 17.0, watchOS 10.0, tvOS 17.0, *) {
       observationRegistrar.access(
         NodeObservationRoot<Stored<Value>>(),
-        keyPath: \NodeObservationRoot<Stored<Value>>.wrappedValue
+        keyPath: observationKeyPath
       )
     }
 #endif
@@ -197,9 +323,26 @@ public final class Stored<Value: SendableMetatype>: Node, Observable, CustomDebu
       oldValue = value
     }
 
-    let needsRegistration = transactionBuffer == nil
-    let discardedBuffer = transactionBuffer.take()
-    transactionBuffer = .init(newValue)
+    let needsRegistration = transactionBuffer == nil || transactionBuffer!.context != transaction
+    var discardedBuffer = transactionBuffer.take()
+
+    if needsRegistration, transaction.parent != nil {
+      let precedingState: TransactionStagingState
+      if let precedingBuffer = discardedBuffer.take() {
+        let precedingContext = precedingBuffer.context
+        precedingState = .staged(
+          context: precedingContext,
+          value: precedingBuffer.takeValue()
+        )
+      } else {
+        precedingState = .unstaged
+      }
+      transactionSavepoints.append(
+        .init(context: transaction, precedingState: precedingState)
+      )
+    }
+
+    transactionBuffer = .init(newValue, context: transaction)
     let didSetHandler = self.didSetHandler
     lock.unlock()
 
@@ -218,69 +361,134 @@ public final class Stored<Value: SendableMetatype>: Node, Observable, CustomDebu
     _ = consume buffer
   }
 
-  /// Runs the existing immediate assignment pipeline after writer coordination.
-  private func setImmediately(_ newValue: Value) {
-    guard let immediateWriterScope = ThreadLocal.graphImmediateWriterScope.value else {
-      preconditionFailure("Stored immediate mutation requires graph writer coordination.")
-    }
-
-    immediateWriterScope.nodeLockDepth += 1
+  /// Publishes one immediate value while its logical node reservation is held.
+  ///
+  /// The physical lock protects only value and graph bookkeeping snapshots. The
+  /// comparator and Observation `willSet` delivery run between those snapshots,
+  /// while the coordinator reservation keeps competing same-node writers out.
+  private func prepareImmediateMutation(
+    _ newValue: Value
+  ) -> ImmediateMutationDelivery {
     lock.lock()
-
     let oldValue = value
+    lock.unlock()
 
-    guard shouldNotify(oldValue, newValue) else {
-      value = newValue
-      let didSetHandler = self.didSetHandler
-      lock.unlock()
-      immediateWriterScope.nodeLockDepth -= 1
-      didSetHandler?(oldValue, newValue)
-      return
+    let shouldNotify = withGraphMutationProhibited(.storedComparator) {
+      self.shouldNotify(oldValue, newValue)
     }
 
 #if canImport(Observation)
-    if #available(macOS 14.0, iOS 17.0, watchOS 10.0, tvOS 17.0, *) {
-      withMainActor { [observationRegistrar] in
+    if shouldNotify,
+      #available(macOS 14.0, iOS 17.0, watchOS 10.0, tvOS 17.0, *)
+    {
+      withMainActor { [observationRegistrar, observationKeyPath] in
         observationRegistrar.willSet(
           NodeObservationRoot<Stored<Value>>(),
-          keyPath: \NodeObservationRoot<Stored<Value>>.wrappedValue
+          keyPath: observationKeyPath
         )
       }
     }
 
 #endif
 
+    lock.lock()
     value = newValue
 
-    let outgoingEdges = self.outgoingEdges
-    let trackingRegistrations = self.trackingRegistrations
+    let outgoingEdges = shouldNotify ? self.outgoingEdges : []
+    let trackingRegistrations = shouldNotify ? self.trackingRegistrations : []
     let didSetHandler = self.didSetHandler
-    self.trackingRegistrations.removeAll()
+    if shouldNotify {
+      self.trackingRegistrations.removeAll()
+    }
 
     lock.unlock()
-    immediateWriterScope.nodeLockDepth -= 1
 
-    Self.publishGraphUpdates(
+    return ImmediateMutationDelivery(
+      oldValue: oldValue,
+      newValue: newValue,
+      shouldNotify: shouldNotify,
       trackingRegistrations: trackingRegistrations,
-      outgoingEdges: outgoingEdges
+      outgoingEdges: outgoingEdges,
+      didSetHandler: didSetHandler
     )
+  }
 
-    didSetHandler?(oldValue, newValue)
+  /// Delivers post-publication callbacks without a node lock or node reservation.
+  private func deliverImmediateMutation(_ delivery: ImmediateMutationDelivery) {
+    if delivery.shouldNotify {
+      Self.publishGraphUpdates(
+        trackingRegistrations: delivery.trackingRegistrations,
+        outgoingEdges: delivery.outgoingEdges
+      )
+    }
+
+    delivery.didSetHandler?(delivery.oldValue, delivery.newValue)
 
 #if canImport(Observation)
-    if #available(macOS 14.0, iOS 17.0, watchOS 10.0, tvOS 17.0, *) {
-      withMainActor { [observationRegistrar] in
+    if delivery.shouldNotify,
+      #available(macOS 14.0, iOS 17.0, watchOS 10.0, tvOS 17.0, *)
+    {
+      withMainActor { [observationRegistrar, observationKeyPath] in
         observationRegistrar.didSet(
           NodeObservationRoot<Stored<Value>>(),
-          keyPath: \NodeObservationRoot<Stored<Value>>.wrappedValue
+          keyPath: observationKeyPath
         )
       }
     }
 #endif
   }
 
+  func prepareTransactionMerge(
+    _ transaction: GraphTransactionContext,
+    into parent: GraphTransactionContext
+  ) {
+    lock.lock()
+    precondition(transactionBuffer != nil && transactionBuffer!.context == transaction)
+    let savepoint = transactionSavepoints.removeLast()
+    precondition(savepoint.context == transaction)
+
+    // Keep the child's final value as the parent's staged value. Merging is not an
+    // assignment and must not repeat onDidSet or publish a graph notification.
+    transactionBuffer!.context = parent
+
+    let needsParentRegistration: Bool
+    switch savepoint.precedingState {
+    case .unstaged:
+      needsParentRegistration = true
+    case .staged(let precedingContext, let precedingValue):
+      if precedingContext == parent {
+        needsParentRegistration = false
+        // Retain the superseded parent value until every node has merged. Its deinit
+        // must see the whole parent snapshot and must never execute under this lock.
+        transactionDiscardedValues.append(.init(context: transaction, value: precedingValue))
+      } else {
+        needsParentRegistration = true
+      }
+    }
+
+    if needsParentRegistration {
+      if parent.parent != nil {
+        // The parent had not written this node. It inherits the child's undo state,
+        // including a value staged by an ancestor beyond the immediate parent.
+        transactionSavepoints.append(
+          .init(context: parent, precedingState: savepoint.precedingState)
+        )
+      } else {
+        guard case .unstaged = savepoint.precedingState else {
+          preconditionFailure("A root transaction cannot inherit another scope's staged value.")
+        }
+      }
+    }
+    lock.unlock()
+
+    if needsParentRegistration {
+      parent.register(self)
+    }
+  }
+
   func prepareTransactionCommit() {
     lock.lock()
+    precondition(transactionSavepoints.isEmpty)
     guard let transactionBuffer = self.transactionBuffer.take() else {
       lock.unlock()
       return
@@ -307,10 +515,12 @@ public final class Stored<Value: SendableMetatype>: Node, Observable, CustomDebu
     // Every participant has moved its final value into node-local commit work.
     // Reentrant assignments see that coherent pending graph and stage into the
     // following commit batch.
-    let shouldNotify = shouldNotify(
-      installedWork.oldValue,
-      installedWork.newValue
-    )
+    let shouldNotify = withGraphMutationProhibited(.storedComparator) {
+      self.shouldNotify(
+        installedWork.oldValue,
+        installedWork.newValue
+      )
+    }
 
     lock.lock()
     guard var transactionCommitWork else {
@@ -335,11 +545,11 @@ public final class Stored<Value: SendableMetatype>: Node, Observable, CustomDebu
 
 #if canImport(Observation)
     if #available(macOS 14.0, iOS 17.0, watchOS 10.0, tvOS 17.0, *) {
-      observationWillSetDelivery.appendWillSetOperation { [observationRegistrar] in
+      observationWillSetDelivery.appendWillSetOperation { [observationRegistrar, observationKeyPath] in
         withMainActor {
           observationRegistrar.willSet(
             NodeObservationRoot<Stored<Value>>(),
-            keyPath: \NodeObservationRoot<Stored<Value>>.wrappedValue
+            keyPath: observationKeyPath
           )
         }
       }
@@ -404,10 +614,10 @@ public final class Stored<Value: SendableMetatype>: Node, Observable, CustomDebu
     if transactionCommitWork.shouldNotify,
       #available(macOS 14.0, iOS 17.0, watchOS 10.0, tvOS 17.0, *)
     {
-      withMainActor { [observationRegistrar] in
+      withMainActor { [observationRegistrar, observationKeyPath] in
         observationRegistrar.didSet(
           NodeObservationRoot<Stored<Value>>(),
-          keyPath: \NodeObservationRoot<Stored<Value>>.wrappedValue
+          keyPath: observationKeyPath
         )
       }
     }
@@ -420,34 +630,46 @@ public final class Stored<Value: SendableMetatype>: Node, Observable, CustomDebu
       lock.unlock()
       return
     }
-    transactionRollbackValues.append(
+    precondition(transactionBuffer.context == transaction)
+    transactionDiscardedValues.append(
       .init(
-        context: ObjectIdentifier(transaction),
+        context: transaction,
         value: transactionBuffer.takeValue()
       )
     )
+
+    if transaction.parent != nil {
+      let savepoint = transactionSavepoints.removeLast()
+      precondition(savepoint.context == transaction)
+      switch savepoint.precedingState {
+      case .unstaged:
+        break
+      case .staged(let precedingContext, let precedingValue):
+        self.transactionBuffer = .init(precedingValue, context: precedingContext)
+      }
+    } else {
+      precondition(transactionSavepoints.isEmpty)
+    }
     lock.unlock()
   }
 
-  func finishTransactionRollback(_ transaction: GraphTransactionContext) {
-    let context = ObjectIdentifier(transaction)
-
+  func finishTransactionCleanup(_ transaction: GraphTransactionContext) {
     lock.lock()
     guard
-      let index = transactionRollbackValues.lastIndex(
-        where: { $0.context == context }
+      let index = transactionDiscardedValues.lastIndex(
+        where: { $0.context == transaction }
       )
     else {
       lock.unlock()
       return
     }
-    let rollbackValue = transactionRollbackValues.remove(at: index)
+    let discardedValue = transactionDiscardedValues.remove(at: index)
     lock.unlock()
 
-    Self.discardTransactionValue(rollbackValue.value)
+    Self.discardTransactionValue(discardedValue.value)
   }
 
-  /// Ends a rolled-back value's lifetime outside node and coordinator locks.
+  /// Ends a discarded value's lifetime after the whole scope is coherent, outside locks.
   private static func discardTransactionValue(_ value: consuming Value) {
     _ = consume value
   }
@@ -468,6 +690,15 @@ public final class Stored<Value: SendableMetatype>: Node, Observable, CustomDebu
       edge.isPending = true
       edge.to?.potentiallyDirty = true
     }
+  }
+
+  /// Returns this node's coordinator key outside generic mutation closure lowering.
+  ///
+  /// Keeping the identity conversion in a non-generic method also avoids a Swift
+  /// 6.3 compiler crash when `ObjectIdentifier(self)` appears directly in the
+  /// typed-throws `unsafeModify` implementation.
+  private func coordinatorNodeIdentifier() -> ObjectIdentifier {
+    ObjectIdentifier(self)
   }
 
   public var incomingEdges: ContiguousArray<Edge> {
@@ -501,14 +732,12 @@ public final class Stored<Value: SendableMetatype>: Node, Observable, CustomDebu
       sourceLocation: .init(file: file, line: line, column: column)
     )
     self.lock = .init()
+    self.initializationScope = ThreadLocal.storedInitializationScope.value
     self.value = wrappedValue
     self.shouldNotify = shouldNotify
 
 #if DEBUG
-    Task { [weak self] in
-      guard let self else { return }
-      await NodeStore.shared.register(node: self)
-    }
+    NodeStore.shared.register(self)
 #endif
   }
 
@@ -519,7 +748,7 @@ public final class Stored<Value: SendableMetatype>: Node, Observable, CustomDebu
     lock.unlock()
 
     for edge in outgoingEdges {
-      edge.to?.removeIncomingEdge(edge)
+      edge.to?.sourceDidRelease(edge)
     }
   }
 
@@ -531,6 +760,7 @@ public final class Stored<Value: SendableMetatype>: Node, Observable, CustomDebu
     let value = GraphTransactionCoordinator.shared.withReadAccess {
       lock.lock()
       defer { lock.unlock() }
+      isInitializationOpen = false
       return self.value
     }
 
@@ -556,25 +786,34 @@ public final class Stored<Value: SendableMetatype>: Node, Observable, CustomDebu
   public borrowing func unsafeModify<Result, E>(
     _ mutation: (inout Value) throws(E) -> Result
   ) throws(E) -> Result where E: Error {
+    assertGraphMutationAllowed("Stored.unsafeModify")
+
+    if initializationScope != nil {
+      lock.lock()
+      isInitializationOpen = false
+      lock.unlock()
+    }
+
     if ThreadLocal.graphTransaction.value != nil {
       lock.lock()
       defer { lock.unlock() }
-      return try mutation(&value)
+      return try withGraphMutationProhibited(.unsafeModification) { () throws(E) -> Result in
+        try mutation(&value)
+      }
     }
 
-    return try GraphTransactionCoordinator.shared.withImmediateWrite {
+    let coordinator = GraphTransactionCoordinator.shared
+    let node = coordinatorNodeIdentifier()
+    return try coordinator.withImmediateWrite {
       () throws(E) -> Result in
-      guard let immediateWriterScope = ThreadLocal.graphImmediateWriterScope.value else {
-        preconditionFailure("Stored unsafe mutation requires graph writer coordination.")
-      }
+      coordinator.beginImmediateNodeWrite(to: node)
+      defer { coordinator.finishImmediateNodeWrite(to: node) }
 
-      immediateWriterScope.nodeLockDepth += 1
       lock.lock()
-      defer {
-        lock.unlock()
-        immediateWriterScope.nodeLockDepth -= 1
+      defer { lock.unlock() }
+      return try withGraphMutationProhibited(.unsafeModification) { () throws(E) -> Result in
+        try mutation(&value)
       }
-      return try mutation(&value)
     }
   }
 
@@ -582,6 +821,7 @@ public final class Stored<Value: SendableMetatype>: Node, Observable, CustomDebu
   public func onDidSet(_ handler: @escaping (Value, Value) -> Void) {
     lock.lock()
     defer { lock.unlock() }
+    isInitializationOpen = false
     didSetHandler = handler
   }
 }

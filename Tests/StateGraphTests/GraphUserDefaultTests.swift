@@ -1,3 +1,4 @@
+import Dispatch
 import Foundation
 import Testing
 @testable import StateGraph
@@ -58,13 +59,13 @@ struct GraphUserDefaultTests {
     }
 
     func verifyConcurrentOperation(_ operation: @escaping @Sendable () -> Void) {
-      let operationFinished = DispatchSemaphore(value: 0)
-      DispatchQueue.global().async {
+      let operationFinished = TestThreadSignal()
+      Thread {
         operation()
         operationFinished.signal()
-      }
+      }.start()
 
-      let didComplete = operationFinished.wait(timeout: .now() + 1) == .success
+      let didComplete = operationFinished.wait(until: Date().addingTimeInterval(5))
       state.withLock {
         $0.didRun = true
         $0.concurrentOperationCompleted = didComplete
@@ -73,22 +74,31 @@ struct GraphUserDefaultTests {
   }
 
   private final class BlockingReadController: @unchecked Sendable {
-    private let shouldBlock = OSAllocatedUnfairLock(initialState: false)
+    /// One requested read suspension and the async signal that observes its entry, if any.
+    private struct BlockRequest: Sendable {
+      let startedSignal: TestSignal?
+    }
+
+    private let nextRequest = OSAllocatedUnfairLock<BlockRequest?>(initialState: nil)
     let didStart = DispatchSemaphore(value: 0)
     let resume = DispatchSemaphore(value: 0)
 
-    func blockNextRead() {
-      shouldBlock.withLock { $0 = true }
+    func blockNextRead(started: TestSignal? = nil) {
+      nextRequest.withLock { $0 = BlockRequest(startedSignal: started) }
     }
 
     func load(_ value: BlockingValue) -> BlockingValue {
-      let shouldBlock = shouldBlock.withLock { shouldBlock in
-        defer { shouldBlock = false }
-        return shouldBlock
+      let request = nextRequest.withLock { request in
+        defer { request = nil }
+        return request
       }
 
-      if shouldBlock {
-        didStart.signal()
+      if let request {
+        if let started = request.startedSignal {
+          started.signal()
+        } else {
+          didStart.signal()
+        }
         resume.wait()
       }
 
@@ -172,6 +182,61 @@ struct GraphUserDefaultTests {
     let userDefaults = UserDefaults(suiteName: suiteName)!
     userDefaults.removePersistentDomain(forName: suiteName)
     return userDefaults
+  }
+
+  private func expectRoundTrip<Value: UserDefaultsStorable & SendableMetatype>(
+    _ value: Value,
+    defaultValue: Value,
+    storedValue: (UserDefaults, String) -> Value?,
+    sourceLocation: Testing.SourceLocation = #_sourceLocation
+  ) {
+    let key = makeTestKey()
+    let userDefaults = makeTestUserDefaults()
+    let writer = GraphUserDefault(wrappedValue: defaultValue, key, store: userDefaults)
+
+    writer.wrappedValue = value
+
+    let restored = GraphUserDefault(wrappedValue: defaultValue, key, store: userDefaults)
+    #expect(writer.wrappedValue == value, sourceLocation: sourceLocation)
+    #expect(restored.wrappedValue == value, sourceLocation: sourceLocation)
+    #expect(storedValue(userDefaults, key) == value, sourceLocation: sourceLocation)
+  }
+
+  private func expectOptionalRoundTrip<Wrapped: UserDefaultsStorable & SendableMetatype>(
+    _ value: Wrapped,
+    storedValue: (UserDefaults, String) -> Wrapped?,
+    sourceLocation: Testing.SourceLocation = #_sourceLocation
+  ) {
+    let key = makeTestKey()
+    let userDefaults = makeTestUserDefaults()
+    let writer = GraphUserDefault<Wrapped?>(wrappedValue: nil, key, store: userDefaults)
+
+    writer.wrappedValue = value
+
+    let restored = GraphUserDefault<Wrapped?>(wrappedValue: nil, key, store: userDefaults)
+    #expect(writer.wrappedValue == value, sourceLocation: sourceLocation)
+    #expect(restored.wrappedValue == value, sourceLocation: sourceLocation)
+    #expect(storedValue(userDefaults, key) == value, sourceLocation: sourceLocation)
+
+    writer.wrappedValue = nil
+
+    let restoredAfterRemoval = GraphUserDefault<Wrapped?>(
+      wrappedValue: nil,
+      key,
+      store: userDefaults
+    )
+    #expect(writer.wrappedValue == nil, sourceLocation: sourceLocation)
+    #expect(restoredAfterRemoval.wrappedValue == nil, sourceLocation: sourceLocation)
+    #expect(userDefaults.object(forKey: key) == nil, sourceLocation: sourceLocation)
+  }
+
+  private static func decodedCodableValue(
+    from userDefaults: UserDefaults,
+    forKey key: String
+  ) -> CodableValue? {
+    userDefaults.data(forKey: key).flatMap {
+      try? JSONDecoder().decode(CodableValue.self, from: $0)
+    }
   }
 
   @Test
@@ -285,6 +350,83 @@ struct GraphUserDefaultTests {
   }
 
   @Test
+  func optionalCodableValueRoundTripsAndNilRemovesKey() {
+    expectOptionalRoundTrip(
+      CodableValue(name: "saved", count: 42),
+      storedValue: Self.decodedCodableValue
+    )
+  }
+
+  @Test
+  func optionalURLRoundTripsAndNilRemovesKey() {
+    // UserDefaults archives a web URL as Data but stores a file URL as its path string.
+    expectOptionalRoundTrip(URL(string: "https://example.com/path?query=1")!) {
+      $0.url(forKey: $1)
+    }
+    expectOptionalRoundTrip(URL(fileURLWithPath: "/path/to/file.txt")) {
+      $0.url(forKey: $1)
+    }
+  }
+
+  @Test
+  func supportedValuesRoundTripInFoundationRepresentation() {
+    expectRoundTrip(true, defaultValue: false) { $0.object(forKey: $1) as? Bool }
+    expectRoundTrip(42, defaultValue: 0) { $0.object(forKey: $1) as? Int }
+    expectRoundTrip(Float(1.5), defaultValue: 0) { $0.object(forKey: $1) as? Float }
+    expectRoundTrip(3.14, defaultValue: 0) { $0.object(forKey: $1) as? Double }
+    expectRoundTrip("value", defaultValue: "default") { $0.string(forKey: $1) }
+    expectRoundTrip(Data([0x01, 0x02]), defaultValue: Data()) { $0.data(forKey: $1) }
+    expectRoundTrip(
+      Date(timeIntervalSince1970: 1_700_000_000),
+      defaultValue: Date(timeIntervalSince1970: 0)
+    ) { $0.object(forKey: $1) as? Date }
+    expectRoundTrip(
+      URL(string: "https://example.com/path")!,
+      defaultValue: URL(string: "https://example.com/default")!
+    ) { $0.url(forKey: $1) }
+    expectRoundTrip(
+      CodableValue(name: "saved", count: 42),
+      defaultValue: CodableValue(name: "default", count: 0),
+      storedValue: Self.decodedCodableValue
+    )
+  }
+
+  @Test
+  func optionalPropertyListValuesRoundTripAndNilRemovesKey() {
+    expectOptionalRoundTrip(true) { $0.object(forKey: $1) as? Bool }
+    expectOptionalRoundTrip(42) { $0.object(forKey: $1) as? Int }
+    expectOptionalRoundTrip(Float(1.5)) { $0.object(forKey: $1) as? Float }
+    expectOptionalRoundTrip(3.14) { $0.object(forKey: $1) as? Double }
+    expectOptionalRoundTrip("value") { $0.string(forKey: $1) }
+    expectOptionalRoundTrip(Data([0x01, 0x02])) { $0.data(forKey: $1) }
+    expectOptionalRoundTrip(Date(timeIntervalSince1970: 1_700_000_000)) {
+      $0.object(forKey: $1) as? Date
+    }
+  }
+
+  @Test
+  func optionalValueUsesDefaultWithoutRestorableWrappedValue() {
+    let userDefaults = makeTestUserDefaults()
+    let unreadableKey = makeTestKey()
+    userDefaults.set(Data("not json".utf8), forKey: unreadableKey)
+    let fallback = CodableValue(name: "fallback", count: -1)
+
+    let absent = GraphUserDefault<CodableValue?>(
+      wrappedValue: fallback,
+      makeTestKey(),
+      store: userDefaults
+    )
+    let unreadable = GraphUserDefault<CodableValue?>(
+      wrappedValue: fallback,
+      unreadableKey,
+      store: userDefaults
+    )
+
+    #expect(absent.wrappedValue == fallback)
+    #expect(unreadable.wrappedValue == fallback)
+  }
+
+  @Test
   func localWritePublishesSynchronouslyAndSuppressesNotificationEcho() {
     let key = makeTestKey()
     let userDefaults = makeTestUserDefaults()
@@ -395,7 +537,7 @@ struct GraphUserDefaultTests {
   }
 
   @Test
-  func refreshesChangeMadeBetweenInitialReadAndObserverInstallation() {
+  func refreshesChangeMadeBetweenInitialReadAndObserverInstallation() async {
     let key = makeTestKey()
     let userDefaults = makeTestUserDefaults()
     let userDefaultsReference = UserDefaultsReference(userDefaults)
@@ -403,11 +545,12 @@ struct GraphUserDefaultTests {
     userDefaults.set(initialValue.rawValue, forKey: key)
 
     let controller = BlockingValue.readController
-    controller.blockNextRead()
+    let initialReadStarted = TestSignal()
+    controller.blockNextRead(started: initialReadStarted)
 
     let valueBox = ValueBox<GraphUserDefault<BlockingValue>>()
-    let initializationFinished = DispatchSemaphore(value: 0)
-    DispatchQueue.global().async {
+    let initializationFinished = TestSignal()
+    Thread {
       valueBox.store(
         GraphUserDefault(
           wrappedValue: initialValue,
@@ -416,13 +559,13 @@ struct GraphUserDefaultTests {
         )
       )
       initializationFinished.signal()
-    }
+    }.start()
 
-    #expect(controller.didStart.wait(timeout: .now() + 1) == .success)
-    userDefaults.set("during-initialization", forKey: key)
+    #expect(await initialReadStarted.wait(for: .seconds(5)))
+    userDefaultsReference.value.set("during-initialization", forKey: key)
     controller.resume.signal()
 
-    #expect(initializationFinished.wait(timeout: .now() + 1) == .success)
+    #expect(await initializationFinished.wait(for: .seconds(5)))
     #expect(valueBox.current?.wrappedValue == .init(rawValue: "during-initialization"))
   }
 

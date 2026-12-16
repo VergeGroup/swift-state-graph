@@ -2,7 +2,7 @@ import StateGraph
 
 #if DEBUG
 
-import os.lock
+import Foundation
 
 // Test top-level property - this should not have init accessor but should have get/set
 @GraphStored

@@ -3,9 +3,22 @@
 A graph-based reactive state management library for Swift.
 For managing external(escaping) state, inspired by the concepts of React, Jotai and Recoil.
 
-[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/vergegroup/swift-state-graph)
 ![Swift 6.3+](https://img.shields.io/badge/Swift-6.3+-orange.svg)
 ![iOS 17+](https://img.shields.io/badge/iOS-17+-blue.svg)
+
+
+```swift
+let stored = Stored(wrappedValue: 1)
+  
+let computed = Computed { _ in 
+  stored.wrappedValue * 2
+}
+  
+print(
+  stored.wrappedValue,
+  computed.wrappedValue
+)
+```
 
 ## Quick Start
 
@@ -15,7 +28,7 @@ The computed-property syntax below requires Swift 6.4.
 import StateGraph
 
 final class Counter {
-  @GraphStored var count: Int = 0
+  @GraphStored var count = 0
   @GraphComputed var isEven: Bool {
     count % 2 == 0
   }
@@ -26,6 +39,10 @@ let counter = Counter()
 counter.count = 5
 print(counter.isEven) // false - automatically computed
 ```
+
+`@GraphStored` can infer its type from an initial value. Keep an explicit type
+when there is no initial value or when the expression needs type context,
+such as `nil`, `.init()`, or an empty collection.
 
 ## Why Swift State Graph?
 
@@ -113,6 +130,73 @@ dependencies: [
   name: "YourTarget",
   dependencies: ["StateGraph"]
 )
+```
+
+### AsyncDataStore
+
+Select the `StateGraphAsyncDataStore` library product to use the async store.
+It provides both the `StateGraph` and `StateGraphAsyncDataStore` modules.
+
+```swift
+.product(name: "StateGraphAsyncDataStore", package: "swift-state-graph")
+```
+
+```swift
+import StateGraphAsyncDataStore
+```
+
+Open the `AsyncDataStore` SwiftUI preview in the Development project to try
+offset pagination and reload.
+
+Each store runs its action handler on its own actor. Implement
+`receive(action:header:context:on:)` with an `isolated AsyncDataStore<Self>`
+parameter. Call `context.update { … }` directly in the handler to infer the
+store from the caller's isolation. The initializer
+transfers the header to the store actor, where `header` can be accessed.
+The value follows the same `SendableMetatype` constraint as `Stored`.
+To publish changes to multiple graph nodes together, open a synchronous
+`withGraphTransaction` on the store actor after awaiting any work that
+produces the changes. In the transaction closure, pass the store explicitly
+with `context.update(on: store) { … }`.
+
+`send` enqueues synchronously and `sendAndWait` uses the same queue. A
+`.dropCurrent` submission cancels the running action when the actor processes
+it. `value` and `phase` are synchronous, tracked reads.
+
+### Dynamic Linking
+
+`StateGraph`, `StateGraphAsyncDataStore`, and `StateGraphNormalization` are
+dynamic library products. StateGraph owns process-wide tracking and
+transaction context. Choose one product that provides the graph runtime for the
+entire app, including its feature frameworks. Use `StateGraph` for the core
+module alone or `StateGraphAsyncDataStore` for both modules.
+
+The application target should embed the produced frameworks. Dependent dynamic
+frameworks should link them without embedding additional copies.
+
+With Tuist's native Swift Package integration, use the default `.runtime`
+dependency from each feature framework and `.runtimeEmbedded` once from the
+final application target:
+
+```swift
+// Feature framework
+.package(product: "StateGraph")
+
+// Application
+.package(product: "StateGraph", type: .runtimeEmbedded)
+.package(product: "StateGraphNormalization", type: .runtimeEmbedded)
+```
+
+For an app that uses the async store, use `StateGraphAsyncDataStore` in place
+of `StateGraph` in both dependency declarations above.
+
+`StateGraphNormalization` does not re-export `StateGraph`. Targets using graph
+nodes together with normalization must link their chosen graph product and
+`StateGraphNormalization`, and import both modules explicitly:
+
+```swift
+import StateGraph
+import StateGraphNormalization
 ```
 
 ## Core Concepts
@@ -306,8 +390,31 @@ final class ViewModel {
 
 ## Requirements
 
-- Swift 6.0+
-- iOS 17+ / macOS 14+
+- Swift 6.3+
+- Apple deployment targets include iOS 17+ and macOS 14+.
+
+### Checking the core library on Windows 11 x64
+
+Install [Swift for Windows](https://www.swift.org/install/windows/) with the
+C++ build tools and Windows SDK. From the package root in PowerShell, check
+that `swift --version` reports `x86_64-unknown-windows-msvc`, then run
+
+```powershell
+swift --version
+swift build -c release --product StateGraph
+swift test --filter PortableRuntimeTests
+swift test --filter ThreadLocalTests
+swift test
+```
+
+The product build includes the `StateGraphMacro` compiler plugin.
+`PortableRuntimeTests` uses `@GraphStored` and `withGraphTransaction` and
+checks tracking, savepoint rollback and subscription cleanup.
+`ThreadLocalTests` covers thread isolation and reentrant cleanup at exit.
+
+Without Combine, StateGraph supplies its own `AnyCancellable` for tracking.
+Keep the token alive while observing. Call `cancel()` or release the token
+to stop observing. SwiftUI integrations require SwiftUI.
 
 ## License
 

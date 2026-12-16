@@ -1,4 +1,3 @@
-import MacroTesting
 import SwiftParser
 import SwiftSyntax
 import SwiftSyntaxMacroExpansion
@@ -9,19 +8,10 @@ import XCTest
 
 final class GraphStoredMacroTests: XCTestCase {
 
-  override func invokeTest() {
-    withMacroTesting(
-      record: false,
-      macros: [
-        "GraphStored": GraphStoredMacro.self,
-      ]
-    ) {
-      super.invokeTest()
-    }
-  }
+  private let macros: [String: Macro.Type] = ["GraphStored": GraphStoredMacro.self]
 
   func test_initialized_class_property() {
-    assertMacro {
+    assertMacroExpansion(
       """
       final class Model {
 
@@ -29,15 +19,16 @@ final class GraphStoredMacroTests: XCTestCase {
         var count: Int = 0
 
       }
-      """
-    } expansion: {
-      """
+      """,
+      expandedSource: """
       final class Model {
         var count: Int {
           @storageRestrictions(
+            initializes: $__init_count,
             accesses: $count
           )
           init(initialValue) {
+            $__init_count = .init()
             $count.wrappedValue = initialValue
           }
           get {
@@ -50,27 +41,72 @@ final class GraphStoredMacroTests: XCTestCase {
 
         @GraphIgnored let $count: Stored<Int> = .init(name: "count", wrappedValue: 0)
 
+        @GraphIgnored private nonisolated(unsafe) var $__init_count: GraphStoredInitMarker = .init()
+
       }
+      """,
+      macros: macros,
+      indentationWidth: .spaces(2)
+    )
+  }
+
+  func test_initialized_class_property_infers_type_from_static_member() {
+    assertMacroExpansion(
       """
-    }
+      final class Model {
+
+        @GraphStored
+        var createdAt = Date.now
+
+      }
+      """,
+      expandedSource: """
+      final class Model {
+        var createdAt {
+          @storageRestrictions(
+            initializes: $__init_createdAt,
+            accesses: $createdAt
+          )
+          init(initialValue) {
+            $__init_createdAt = .init()
+            $createdAt.wrappedValue = initialValue
+          }
+          get {
+            return $createdAt.wrappedValue
+          }
+          set {
+            $createdAt.wrappedValue = newValue
+          }
+        }
+
+        @GraphIgnored let $createdAt = StateGraph::Stored(name: "createdAt", wrappedValue: Date.now)
+
+        @GraphIgnored private nonisolated(unsafe) var $__init_createdAt: GraphStoredInitMarker = .init()
+
+      }
+      """,
+      macros: macros,
+      indentationWidth: .spaces(2)
+    )
   }
 
   func test_private_set_access_control_is_inherited() {
-    assertMacro {
+    assertMacroExpansion(
       """
       final class Model {
         @GraphStored
         private(set) var value: Int = 0
       }
-      """
-    } expansion: {
-      """
+      """,
+      expandedSource: """
       final class Model {
         private(set) var value: Int {
           @storageRestrictions(
+            initializes: $__init_value,
             accesses: $value
           )
           init(initialValue) {
+            $__init_value = .init()
             $value.wrappedValue = initialValue
           }
           get {
@@ -83,13 +119,17 @@ final class GraphStoredMacroTests: XCTestCase {
 
         @GraphIgnored
           private let $value: Stored<Int> = .init(name: "value", wrappedValue: 0)
+
+        @GraphIgnored private nonisolated(unsafe) var $__init_value: GraphStoredInitMarker = .init()
       }
-      """
-    }
+      """,
+      macros: macros,
+      indentationWidth: .spaces(2)
+    )
   }
 
   func test_struct_property_uses_nonmutating_set() {
-    assertMacro {
+    assertMacroExpansion(
       """
       struct ViewState {
 
@@ -97,15 +137,16 @@ final class GraphStoredMacroTests: XCTestCase {
         var count: Int = 0
 
       }
-      """
-    } expansion: {
-      """
+      """,
+      expandedSource: """
       struct ViewState {
         var count: Int {
           @storageRestrictions(
+            initializes: $__init_count,
             accesses: $count
           )
           init(initialValue) {
+            $__init_count = .init()
             $count.wrappedValue = initialValue
           }
           get {
@@ -118,13 +159,120 @@ final class GraphStoredMacroTests: XCTestCase {
 
         @GraphIgnored let $count: Stored<Int> = .init(name: "count", wrappedValue: 0)
 
+        @GraphIgnored private nonisolated(unsafe) var $__init_count: GraphStoredInitMarker = .init()
+
       }
+      """,
+      macros: macros,
+      indentationWidth: .spaces(2)
+    )
+  }
+
+  func test_initialized_struct_property_infers_type_and_uses_nonmutating_set() {
+    assertMacroExpansion(
       """
+      struct ViewState {
+
+        @GraphStored
+        var count = 0
+
+      }
+      """,
+      expandedSource: """
+      struct ViewState {
+        var count {
+          @storageRestrictions(
+            initializes: $__init_count,
+            accesses: $count
+          )
+          init(initialValue) {
+            $__init_count = .init()
+            $count.wrappedValue = initialValue
+          }
+          get {
+            return $count.wrappedValue
+          }
+          nonmutating set {
+            $count.wrappedValue = newValue
+          }
+        }
+
+        @GraphIgnored let $count = StateGraph::Stored(name: "count", wrappedValue: 0)
+
+        @GraphIgnored private nonisolated(unsafe) var $__init_count: GraphStoredInitMarker = .init()
+
+      }
+      """,
+      macros: macros,
+      indentationWidth: .spaces(2)
+    )
+  }
+
+  func test_initialized_property_infers_storage_type_from_factory_or_optional_expression() throws {
+    for (initializer, propertyName) in [
+      ("makeValue()", "value"),
+      ("Optional<Int>.none", "optionalValue"),
+    ] {
+      let peers = try expandGraphStoredPeersInClass(
+        from: parseVariableDecl("@GraphStored var \(propertyName) = \(initializer)")
+      )
+      let expectedStorage = try parseVariableDecl(
+        "@GraphIgnored let $\(propertyName) = StateGraph::Stored(name: \"\(propertyName)\", wrappedValue: \(initializer))"
+      )
+
+      XCTAssertEqual(
+        peers.first?.tokens(viewMode: .sourceAccurate).map(\.text),
+        expectedStorage.tokens(viewMode: .sourceAccurate).map(\.text)
+      )
+      XCTAssertTrue(peers.contains { $0.description.contains("$__init_\(propertyName)") })
     }
   }
 
+  func test_initialized_static_property_infers_storage_type_without_init_marker() throws {
+    let peers = try expandGraphStoredPeersInClass(
+      from: parseVariableDecl("@GraphStored static var count = 0")
+    )
+    let expectedStorage = try parseVariableDecl(
+      "@GraphIgnored static let $count = StateGraph::Stored(name: \"count\", wrappedValue: 0)"
+    )
+
+    XCTAssertEqual(
+      peers.map { $0.tokens(viewMode: .sourceAccurate).map(\.text) },
+      [expectedStorage.tokens(viewMode: .sourceAccurate).map(\.text)]
+    )
+  }
+
+  func test_initialized_top_level_property_infers_storage_type_without_init_marker() throws {
+    let peers = try expandGraphStoredPeers(
+      from: parseVariableDecl("@GraphStored var count = 0"),
+      context: BasicMacroExpansionContext(lexicalContext: [])
+    )
+    let expectedStorage = try parseVariableDecl(
+      "@GraphIgnored let $count = StateGraph::Stored(name: \"count\", wrappedValue: 0)"
+    )
+
+    XCTAssertEqual(
+      peers.map { $0.tokens(viewMode: .sourceAccurate).map(\.text) },
+      [expectedStorage.tokens(viewMode: .sourceAccurate).map(\.text)]
+    )
+  }
+
+  func test_property_without_type_annotation_or_initializer_is_rejected() throws {
+    let context = BasicMacroExpansionContext(lexicalContext: [])
+    let peers = try expandGraphStoredPeers(
+      from: parseVariableDecl("@GraphStored var count"),
+      context: context
+    )
+
+    XCTAssertTrue(peers.isEmpty)
+    XCTAssertEqual(
+      context.diagnostics.map(\.message),
+      ["@GraphStored requires a type annotation or an initial value"]
+    )
+  }
+
   func test_property_without_initializer_uses_initializing_accessor() {
-    assertMacro {
+    assertMacroExpansion(
       """
       final class Model {
 
@@ -136,9 +284,8 @@ final class GraphStoredMacroTests: XCTestCase {
         }
 
       }
-      """
-    } expansion: {
-      """
+      """,
+      expandedSource: """
       final class Model {
         var count: Int {
           @storageRestrictions(
@@ -162,12 +309,14 @@ final class GraphStoredMacroTests: XCTestCase {
         }
 
       }
-      """
-    }
+      """,
+      macros: macros,
+      indentationWidth: .spaces(2)
+    )
   }
 
   func test_optional_property_gets_nil_default() {
-    assertMacro {
+    assertMacroExpansion(
       """
       final class Model {
 
@@ -175,15 +324,16 @@ final class GraphStoredMacroTests: XCTestCase {
         var count: Int?
 
       }
-      """
-    } expansion: {
-      """
+      """,
+      expandedSource: """
       final class Model {
         var count: Int? {
           @storageRestrictions(
+            initializes: $__init_count,
             accesses: $count
           )
           init(initialValue) {
+            $__init_count = .init()
             $count.wrappedValue = initialValue
           }
           get {
@@ -196,13 +346,17 @@ final class GraphStoredMacroTests: XCTestCase {
 
         @GraphIgnored let $count: Stored<Int?> = .init(name: "count", wrappedValue: nil)
 
+        @GraphIgnored private nonisolated(unsafe) var $__init_count: GraphStoredInitMarker = .init()
+
       }
-      """
-    }
+      """,
+      macros: macros,
+      indentationWidth: .spaces(2)
+    )
   }
 
   func test_implicitly_unwrapped_optional_uses_optional_storage() {
-    assertMacro {
+    assertMacroExpansion(
       """
       final class Model {
 
@@ -210,15 +364,16 @@ final class GraphStoredMacroTests: XCTestCase {
         var community: Community!
 
       }
-      """
-    } expansion: {
-      """
+      """,
+      expandedSource: """
       final class Model {
         var community: Community! {
           @storageRestrictions(
+            initializes: $__init_community,
             accesses: $community
           )
           init(initialValue) {
+            $__init_community = .init()
             $community.wrappedValue = initialValue
           }
           get {
@@ -231,9 +386,13 @@ final class GraphStoredMacroTests: XCTestCase {
 
         @GraphIgnored let $community: Stored<Community?> = .init(name: "community", wrappedValue: nil)
 
+        @GraphIgnored private nonisolated(unsafe) var $__init_community: GraphStoredInitMarker = .init()
+
       }
-      """
-    }
+      """,
+      macros: macros,
+      indentationWidth: .spaces(2)
+    )
   }
 
   func test_didSet_accessor_preserves_old_value() throws {
@@ -258,7 +417,7 @@ final class GraphStoredMacroTests: XCTestCase {
       }
 
       set(__graphStoredNewValue) {
-        let previousValue: Int = $count.wrappedValue
+        let previousValue: Int = $count._valueForGraphStoredAssignment
         $count.wrappedValue = __graphStoredNewValue
         do {
           history.append((previousValue, count))
@@ -297,7 +456,46 @@ final class GraphStoredMacroTests: XCTestCase {
           let nextValue: Int = __graphStoredNewValue
           history.append((count, nextValue))
         }
-        let previousValue: Int = $count.wrappedValue
+        let previousValue: Int = $count._valueForGraphStoredAssignment
+        $count.wrappedValue = __graphStoredNewValue
+        do {
+          history.append((previousValue, count))
+        }
+      }
+      """
+    )
+  }
+
+  func test_inferred_property_observers_infer_their_value_types() throws {
+    let accessors = try expandGraphStoredAccessors(
+      from: parseVariableDecl(
+        #"""
+        @GraphStored
+        var count = 0 {
+          willSet(nextValue) {
+            history.append((count, nextValue))
+          }
+          didSet(previousValue) {
+            history.append((previousValue, count))
+          }
+        }
+        """#
+      )
+    )
+
+    XCTAssertEqual(
+      accessors.map(\.trimmed.description).joined(separator: "\n\n"),
+      """
+      get {
+        return $count.wrappedValue
+      }
+
+      set(__graphStoredNewValue) {
+        do {
+          let nextValue = __graphStoredNewValue
+          history.append((count, nextValue))
+        }
+        let previousValue = $count._valueForGraphStoredAssignment
         $count.wrappedValue = __graphStoredNewValue
         do {
           history.append((previousValue, count))
@@ -308,7 +506,7 @@ final class GraphStoredMacroTests: XCTestCase {
   }
 
   func test_weak_and_unowned_properties_are_rejected() {
-    assertMacro {
+    assertMacroExpansion(
       """
       final class Model {
 
@@ -319,22 +517,73 @@ final class GraphStoredMacroTests: XCTestCase {
         unowned var unownedValue: AnyObject
 
       }
-      """
-    } diagnostics: {
-      """
+      """,
+      expandedSource: """
       final class Model {
-
-        @GraphStored
-        ╰─ 🛑 weak variables are not supported with @GraphStored
         weak var weakValue: AnyObject?
 
-        @GraphStored
-        ╰─ 🛑 unowned variables are not supported with @GraphStored
+        @GraphIgnored let $weakValue: Stored<AnyObject?> = .init(name: "weakValue", wrappedValue: nil)
         unowned var unownedValue: AnyObject
 
+        @GraphIgnored let $unownedValue: Stored<AnyObject>
+
       }
-      """
+      """,
+      diagnostics: [
+        DiagnosticSpec(message: "weak variables are not supported with @GraphStored", line: 3, column: 3),
+        DiagnosticSpec(message: "unowned variables are not supported with @GraphStored", line: 6, column: 3),
+      ],
+      macros: macros,
+      indentationWidth: .spaces(2)
+    )
+  }
+
+  func test_rejected_properties_do_not_declare_init_marker() throws {
+    let accepted = try expandGraphStoredPeersInClass(
+      from: parseVariableDecl("@GraphStored var value: Int = 0")
+    )
+    XCTAssertTrue(accepted.contains { $0.description.contains("$__init_value") })
+
+    for source in [
+      "@GraphStored let value: Int = 0",
+      "@GraphStored weak var value: AnyObject?",
+      "@GraphStored unowned var value: AnyObject",
+    ] {
+      let peers = try expandGraphStoredPeersInClass(from: parseVariableDecl(source))
+      XCTAssertFalse(peers.contains { $0.description.contains("$__init_") }, source)
     }
+  }
+
+  private func expandGraphStoredPeersInClass(
+    from variableDecl: VariableDeclSyntax
+  ) throws -> [DeclSyntax] {
+    let classDecl = try XCTUnwrap(
+      Parser.parse(source: "final class Model {}").statements.first?.item.as(ClassDeclSyntax.self)
+    )
+
+    return try expandGraphStoredPeers(
+      from: variableDecl,
+      context: BasicMacroExpansionContext(lexicalContext: [Syntax(classDecl)])
+    )
+  }
+
+  private func expandGraphStoredPeers(
+    from variableDecl: VariableDeclSyntax,
+    context: BasicMacroExpansionContext
+  ) throws -> [DeclSyntax] {
+    let attribute = try XCTUnwrap(
+      variableDecl.attributes.compactMap { attribute -> AttributeSyntax? in
+        guard case .attribute(let attributeSyntax) = attribute else {
+          return nil
+        }
+        return attributeSyntax
+      }.first
+    )
+    return try GraphStoredMacro.expansion(
+      of: attribute,
+      providingPeersOf: variableDecl,
+      in: context
+    )
   }
 
   private func expandGraphStoredAccessors(

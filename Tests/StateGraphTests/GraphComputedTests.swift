@@ -6,6 +6,19 @@ import StateGraph
 struct GraphComputedTests {
 
   @Test
+  func projectedNodeDoesNotRetainItsOwner() {
+    var model: ComputedBodyModel? = ComputedBodyModel()
+    weak let owner = model
+    let node = model!.$doubled
+    #expect(node.wrappedValue == 2)
+
+    model = nil
+    withExtendedLifetime(node) {
+      #expect(owner == nil)
+    }
+  }
+
+  @Test
   func computedBodyReadsThroughComputedNode() {
     let model = ComputedBodyModel()
 
@@ -110,7 +123,7 @@ struct GraphComputedTests {
   }
 }
 
-private let topLevelComputedBodyComputeCount = OSAllocatedUnfairLock<Int>(initialState: 0)
+private let topLevelComputedBodyComputeCount = AllocatedLock<Int>(initialState: 0)
 
 @GraphStored
 private var topLevelComputedBodyCount: Int = 1
@@ -125,7 +138,7 @@ private var topLevelComputedBodyDoubledComputeCount: Int {
   topLevelComputedBodyComputeCount.withLock { $0 }
 }
 
-private let nonisolatedTopLevelComputedBodyComputeCount = OSAllocatedUnfairLock<Int>(initialState: 0)
+private let nonisolatedTopLevelComputedBodyComputeCount = AllocatedLock<Int>(initialState: 0)
 
 @GraphStored
 nonisolated private var nonisolatedTopLevelComputedBodyCount: Int = 1
@@ -146,7 +159,7 @@ private final class ComputedBodyModel {
   var doubledComputeCount: Int = 0
 
   @GraphStored
-  var count: Int = 1
+  var count = 1
 
   @GraphComputed
   var doubled: Int {
@@ -158,7 +171,7 @@ private final class ComputedBodyModel {
 /// Exercises lazy node storage on a namespace without an instance owner.
 private enum StaticComputedBodyModel {
 
-  static let doubledComputeCount = OSAllocatedUnfairLock<Int>(initialState: 0)
+  static let doubledComputeCount = AllocatedLock<Int>(initialState: 0)
 
   @GraphStored
   static var count: Int = 1

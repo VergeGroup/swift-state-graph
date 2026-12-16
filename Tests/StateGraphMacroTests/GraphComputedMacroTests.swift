@@ -1,4 +1,3 @@
-import MacroTesting
 import SwiftSyntaxMacros
 import SwiftSyntaxMacrosTestSupport
 import XCTest
@@ -6,20 +5,11 @@ import XCTest
 
 final class GraphComputedMacroTests: XCTestCase {
 
-  override func invokeTest() {
-    withMacroTesting(
-      record: false,
-      macros: [
-        "GraphComputed": GraphComputedMacro.self,
-      ]
-    ) {
-      super.invokeTest()
-    }
-  }
+  private let macros: [String: Macro.Type] = ["GraphComputed": GraphComputedMacro.self]
 
   #if compiler(>=6.4)
   func test_public_property_preserves_projected_access_control() {
-    assertMacro {
+    assertMacroExpansion(
       """
       public final class Model {
         @GraphComputed
@@ -27,9 +17,8 @@ final class GraphComputedMacroTests: XCTestCase {
           count * 2
         }
       }
-      """
-    } expansion: {
-      """
+      """,
+      expandedSource: """
       public final class Model {
         public var doubled: Int {
           return $doubled.wrappedValue
@@ -50,12 +39,14 @@ final class GraphComputedMacroTests: XCTestCase {
           count * 2
         }
       }
-      """
-    }
+      """,
+      macros: macros,
+      indentationWidth: .spaces(2)
+    )
   }
 
   func test_computed_body_property() {
-    assertMacro {
+    assertMacroExpansion(
       """
       final class Model {
         @GraphComputed
@@ -63,9 +54,8 @@ final class GraphComputedMacroTests: XCTestCase {
           count * 2
         }
       }
-      """
-    } expansion: {
-      """
+      """,
+      expandedSource: """
       final class Model {
         var doubled: Int {
           return $doubled.wrappedValue
@@ -86,20 +76,21 @@ final class GraphComputedMacroTests: XCTestCase {
           count * 2
         }
       }
-      """
-    }
+      """,
+      macros: macros,
+      indentationWidth: .spaces(2)
+    )
   }
 
   func test_top_level_computed_body_property() {
-    assertMacro {
+    assertMacroExpansion(
       """
       @GraphComputed
       var doubled: Int {
         count * 2
       }
-      """
-    } expansion: {
-      """
+      """,
+      expandedSource: """
       var doubled: Int {
         return $doubled.wrappedValue
       }
@@ -118,12 +109,14 @@ final class GraphComputedMacroTests: XCTestCase {
       private func _compute_doubled(_ context: inout Computed<Int>.Context) -> Int {
         count * 2
       }
-      """
-    }
+      """,
+      macros: macros,
+      indentationWidth: .spaces(2)
+    )
   }
 
   func test_static_computed_body_property() {
-    assertMacro {
+    assertMacroExpansion(
       """
       enum Model {
         @GraphComputed
@@ -131,9 +124,8 @@ final class GraphComputedMacroTests: XCTestCase {
           count * 2
         }
       }
-      """
-    } expansion: {
-      """
+      """,
+      expandedSource: """
       enum Model {
         static var doubled: Int {
           return $doubled.wrappedValue
@@ -154,8 +146,10 @@ final class GraphComputedMacroTests: XCTestCase {
           count * 2
         }
       }
-      """
-    }
+      """,
+      macros: macros,
+      indentationWidth: .spaces(2)
+    )
   }
   #endif
 }

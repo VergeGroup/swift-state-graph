@@ -122,10 +122,48 @@ Each `Stored` value uses its existing comparator and graph notification pipeline
 once at commit, comparing the committed old value with the final staged value.
 
 The API is synchronous and thread-local; it does not cross `await`, task
-creation, or executor hops. Nested calls join the outer transaction rather than
-creating savepoints. An inner error that the outer body catches leaves its staged
-assignments in place; only an error that escapes the outermost call rolls all
-staged `Stored` assignments back.
+creation, or executor hops. Each nested call creates a savepoint. A successful
+inner call merges its staged assignments into its parent. A throwing inner call
+restores the values visible before that call began, so its parent can catch the
+error and continue. Only the outermost call publishes values; an error escaping
+that call also discards changes from successful inner calls.
+
+```swift
+enum UpdateError: Error {
+  case rejected
+}
+
+let count = Stored(wrappedValue: 0)
+
+withGraphTransaction {
+  count.wrappedValue = 1
+
+  do {
+    try withGraphTransaction {
+      count.wrappedValue = 2
+      throw UpdateError.rejected
+    }
+  } catch {
+    // The inner savepoint has restored the parent's staged value.
+    assert(count.wrappedValue == 1)
+  }
+}
+
+assert(count.wrappedValue == 1)
+```
+
+This changes the behavior of code that catches an inner transaction's error.
+Previously, the failed inner call's assignments remained staged, and the example
+above committed `2`. The savepoint now discards those assignments and commits `1`.
+The public API signature is unchanged. Nested calls no longer emit a diagnostic;
+`StateGraphDiagnostics.isNestedTransactionWarningEnabled` is deprecated and has
+no effect.
+
+When a savepoint finishes, every affected node is merged or restored before
+replaced values are destroyed outside node locks. The parent transaction is
+active during that destruction, so synchronous `Stored` assignments made by a
+value's `deinit` join the parent transaction. Other threads' graph writes remain
+suspended; this cleanup must not wait synchronously for such a write.
 
 Transaction-time `Computed` reads are evaluated from the staged `Stored` values
 without updating the committed cache or dependency edges. A mutation made by a
@@ -153,18 +191,37 @@ notification, and rollback semantics are outside this Stored-level API.
 Likewise, accessing an externally locked store from the body while another
 thread mutates it is outside the transaction's lock-order guarantees.
 
-Keep committed `Computed` descriptors free of graph mutations. Descriptors own
-their node's evaluation lock, so beginning a transaction, or blocking on one
-through a `Stored` assignment, conflicts with writer lock ordering. StateGraph
-fails fast in those cases instead of deadlocking; initiate mutations from the
-descriptor's caller.
+Keep both committed and transaction-local `Computed` descriptor computation and
+equality free of mutations to existing graph state. StateGraph diagnoses violations
+in DEBUG builds; they remain unsupported in non-DEBUG builds.
 
-An ordinary immediate assignment evaluates its `Stored` comparator and
-synchronously delivered Observation `willSet` handlers while a node lock is held.
-Do not begin a transaction there or from `Stored.unsafeModify(_:)`; start it from
-`onDidSet(_:)` or another post-mutation callback instead. Transaction commit
-evaluates comparators and delivers its Observation callbacks outside node locks,
-but comparators should remain free of mutation side effects.
+A computation may construct a model with `@GraphStored` properties and assign its
+initial values. This includes properties with defaults or optional values, even
+when Swift dispatches an initializer's assignment through the ordinary setter.
+The permission applies only to nodes created in that same descriptor invocation,
+before their first value read or `onDidSet` registration. Repeated assignments
+before that first read are allowed; assigning after a read remains a mutation.
+Passing a reference elsewhere does not itself end permission, but a value read or
+ordinary mutation on another thread does. Nested computations have independent
+permission, and equality and comparators do not inherit it.
+
+These initial assignments preserve the node's identity and skip comparison,
+notifications, and transaction staging. A model retained after a transaction rolls
+back therefore keeps its initial values. Subsequent ordinary assignments still
+participate in transactions. Generated property observers retain their usual
+accessor behavior: an implicit `oldValue` capture is part of an assignment, while
+an explicit property read in `willSet` or `didSet` ends initialization permission.
+
+Dependency cycles, including direct self-read, remain unsupported because the graph
+must be a DAG.
+
+An ordinary immediate assignment evaluates its `Stored` comparator and delivers
+Observation `willSet` outside the physical node lock. A coordinator-owned logical
+reservation keeps another writer from changing the same node before publication,
+while readers can still observe the old value and writers to other nodes can
+proceed. Comparators are read-only graph operations. Do not begin a transaction
+from Observation `willSet` or `Stored.unsafeModify(_:)`; start it from `onDidSet(_:)`
+or another post-mutation callback instead.
 
 ## Computed Value Nodes
 

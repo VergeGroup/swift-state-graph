@@ -7,7 +7,7 @@ struct GraphComputedNodeTests {
   @Test
   func explicitNodeCachesReadsAndTracksDependencies() {
     let count = Stored(wrappedValue: 1)
-    let computations = OSAllocatedUnfairLock(initialState: 0)
+    let computations = AllocatedLock(initialState: 0)
     let node = Computed<Int> { _ in
       computations.withLock { $0 += 1 }
       return count.wrappedValue * 2

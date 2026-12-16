@@ -186,6 +186,234 @@ struct GraphTrackingCancellationTests {
 
   }
 
+  /// Cancels a group's root subscription from that group's rerun handler.
+  ///
+  /// The admitted invocation continues after `cancel()` returns. The same subscription
+  /// must not attempt to reacquire its nonrecursive execution gate during cancellation.
+  @Test
+  func groupScopeSelfCancellationReturns() async {
+    let invalidationTrigger = Stored(wrappedValue: 0)
+    let rootSubscription = OSAllocatedUnfairLock<AnyCancellable?>(uncheckedState: nil)
+
+    await withCheckedContinuation { continuation in
+      let subscription = withGraphTracking {
+        withGraphTrackingGroup(
+          {
+            guard invalidationTrigger.wrappedValue == 1 else { return }
+
+            rootSubscription.withLockUnchecked { $0 }?.cancel()
+            continuation.resume()
+          },
+          isolation: nil
+        )
+      }
+
+      rootSubscription.withLockUnchecked { $0 = subscription }
+      invalidationTrigger.wrappedValue = 1
+    }
+  }
+
+  /// Allows an admitted map pipeline to finish after its applier cancels the scope.
+  @Test
+  func mapPipelineFinishesAfterSelfCancellation() async {
+    let invalidationTrigger = Stored(wrappedValue: 0)
+    let rootSubscription = OSAllocatedUnfairLock<AnyCancellable?>(uncheckedState: nil)
+
+    await withCheckedContinuation { continuation in
+      let subscription = withGraphTracking {
+        withGraphTrackingMap(
+          {
+            let value = invalidationTrigger.wrappedValue
+            if value == 1 {
+              rootSubscription.withLockUnchecked { $0 }?.cancel()
+            }
+            return value
+          },
+          onChange: { value in
+            guard value == 1 else { return }
+            continuation.resume()
+          },
+          isolation: nil
+        )
+      }
+
+      rootSubscription.withLockUnchecked { $0 = subscription }
+      invalidationTrigger.wrappedValue = 1
+    }
+  }
+
+  /// Does not treat `cancel()` as a barrier for an invocation that already started.
+  @Test
+  func cancellationReturnsBeforeAdmittedHandlerFinishes() async {
+    let invalidationTrigger = Stored(wrappedValue: 0)
+    let handlerStarted = TestThreadSignal()
+    let resumeHandler = TestThreadGate()
+    let handlerFinished = TestSignal()
+    let coordinatorFinished = TestSignal()
+    let handlerDidFinish = OSAllocatedUnfairLock(initialState: false)
+    let didObserveHandlerStart = OSAllocatedUnfairLock(initialState: false)
+    let cancellationReturnedBeforeHandlerFinished = OSAllocatedUnfairLock(initialState: false)
+    let rootSubscription = OSAllocatedUnfairLock<AnyCancellable?>(uncheckedState: nil)
+
+    let subscription = withGraphTracking {
+      withGraphTrackingGroup(
+        {
+          guard invalidationTrigger.wrappedValue == 1 else { return }
+
+          handlerStarted.signal()
+          resumeHandler.wait(until: .distantFuture)
+          handlerDidFinish.withLock { $0 = true }
+          handlerFinished.signal()
+        },
+        isolation: nil
+      )
+    }
+    rootSubscription.withLockUnchecked { $0 = subscription }
+    defer {
+      resumeHandler.open()
+      subscription.cancel()
+    }
+
+    // Complete the blocking handoff without requiring the test task to resume on the
+    // cooperative executor while the admitted handler occupies one of its workers.
+    Thread {
+      defer {
+        resumeHandler.open()
+        coordinatorFinished.signal()
+      }
+
+      let didStart = handlerStarted.wait(until: Date().addingTimeInterval(5))
+      didObserveHandlerStart.withLock { $0 = didStart }
+      guard didStart else { return }
+
+      rootSubscription.withLockUnchecked { $0 }?.cancel()
+      let didFinishBeforeCancellationReturned = handlerDidFinish.withLock { $0 }
+      cancellationReturnedBeforeHandlerFinished.withLock {
+        $0 = !didFinishBeforeCancellationReturned
+      }
+    }.start()
+
+    invalidationTrigger.wrappedValue = 1
+
+    #expect(await coordinatorFinished.wait(for: .seconds(5)))
+    #expect(didObserveHandlerStart.withLock { $0 })
+    #expect(cancellationReturnedBeforeHandlerFinished.withLock { $0 })
+    #expect(await handlerFinished.wait(for: .seconds(5)))
+  }
+
+  /// Rejects a nested handler created after its current parent was cancelled.
+  @Test
+  func nestedHandlerCreatedAfterCancellationDoesNotStart() async {
+    let invalidationTrigger = Stored(wrappedValue: 0)
+    let nestedGroupInvocationCount = Counter()
+    let nestedMapInvocationCount = Counter()
+    let rootSubscription = OSAllocatedUnfairLock<AnyCancellable?>(uncheckedState: nil)
+
+    await withCheckedContinuation { continuation in
+      let subscription = withGraphTracking {
+        withGraphTrackingGroup(
+          {
+            guard invalidationTrigger.wrappedValue == 1 else { return }
+
+            rootSubscription.withLockUnchecked { $0 }?.cancel()
+
+            withGraphTrackingGroup {
+              nestedGroupInvocationCount.increment()
+            }
+
+            withGraphTrackingMap(
+              {
+                nestedMapInvocationCount.increment()
+                return 0
+              },
+              onChange: { _ in },
+              isolation: nil
+            )
+
+            continuation.resume()
+          },
+          isolation: nil
+        )
+      }
+
+      rootSubscription.withLockUnchecked { $0 = subscription }
+      invalidationTrigger.wrappedValue = 1
+    }
+
+    #expect(nestedGroupInvocationCount.current == 0)
+    #expect(nestedMapInvocationCount.current == 0)
+  }
+
+  /// Prevents a pass contending for the execution gate from starting after cancellation.
+  @Test
+  func invocationContendingForExecutionGateDoesNotStartAfterCancellation() async {
+    let trackingHandler = GraphTrackingHandler {}
+    let firstInvocationStarted = TestThreadSignal()
+    let releaseFirstInvocation = TestThreadGate()
+    let firstInvocationFinished = TestThreadSignal()
+    let secondInvocationIsReady = TestThreadSignal()
+    let secondInvocationReturned = TestThreadSignal()
+    let secondInvocationCount = Counter()
+    let coordinatorFinished = TestSignal()
+    let scenarioResult = OSAllocatedUnfairLock(
+      initialState: (
+        firstInvocationStarted: false,
+        secondInvocationIsReady: false,
+        firstInvocationFinished: false,
+        secondInvocationReturned: false
+      )
+    )
+
+    Thread {
+      trackingHandler.executeIfActive { _ in
+        firstInvocationStarted.signal()
+        releaseFirstInvocation.wait(until: .distantFuture)
+      }
+      firstInvocationFinished.signal()
+    }.start()
+
+    Thread {
+      defer {
+        releaseFirstInvocation.open()
+        coordinatorFinished.signal()
+      }
+
+      let firstDidStart = firstInvocationStarted.wait(until: Date().addingTimeInterval(5))
+      scenarioResult.withLock { $0.firstInvocationStarted = firstDidStart }
+      guard firstDidStart else { return }
+
+      Thread {
+        secondInvocationIsReady.signal()
+        trackingHandler.executeIfActive { _ in
+          secondInvocationCount.increment()
+        }
+        secondInvocationReturned.signal()
+      }.start()
+
+      let secondIsReady = secondInvocationIsReady.wait(until: Date().addingTimeInterval(5))
+      scenarioResult.withLock { $0.secondInvocationIsReady = secondIsReady }
+      guard secondIsReady else { return }
+
+      trackingHandler.cancel()
+      releaseFirstInvocation.open()
+
+      let firstDidFinish = firstInvocationFinished.wait(until: Date().addingTimeInterval(5))
+      let secondDidReturn = secondInvocationReturned.wait(until: Date().addingTimeInterval(5))
+      scenarioResult.withLock {
+        $0.firstInvocationFinished = firstDidFinish
+        $0.secondInvocationReturned = secondDidReturn
+      }
+    }.start()
+
+    #expect(await coordinatorFinished.wait(for: .seconds(20)))
+    let result = scenarioResult.withLock { $0 }
+    #expect(result.firstInvocationStarted)
+    #expect(result.secondInvocationIsReady)
+    #expect(result.firstInvocationFinished)
+    #expect(result.secondInvocationReturned)
+    #expect(secondInvocationCount.current == 0)
+  }
+
   @Test
   func cancellationCallbackCanCancelTheSameCancellable() {
     let holder = OSAllocatedUnfairLock<GraphTrackingCancellable?>(initialState: nil)

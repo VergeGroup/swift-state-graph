@@ -4,6 +4,13 @@
 import CompilerPluginSupport
 import PackageDescription
 
+// SwiftSyntax 604 supports body macros on computed properties.
+#if compiler(>=6.4)
+let swiftSyntaxVersions: Range<Version> = "604.0.0"..<"605.0.0"
+#else
+let swiftSyntaxVersions: Range<Version> = "603.0.0"..<"605.0.0"
+#endif
+
 let package = Package(
   name: "swift-state-graph",
   platforms: [
@@ -15,26 +22,40 @@ let package = Package(
     .watchOS(.v10),
   ],
   products: [
-    // Products define the executables and libraries a package produces, making them visible to other packages.
+    // StateGraph owns process-wide runtime state, so separate framework consumers
+    // must resolve one shared binary instead of embedding independent copies.
     .library(
       name: "StateGraph",
+      type: .dynamic,
       targets: ["StateGraph"]
     ),
     .library(
+      name: "StateGraphAsyncDataStore",
+      type: .dynamic,
+      targets: ["StateGraph", "StateGraphAsyncDataStore"]
+    ),
+    // Normalization is an independent module. Keeping it dynamic preserves its
+    // public Swift type identity when several frameworks consume it.
+    .library(
       name: "StateGraphNormalization",
+      type: .dynamic,
       targets: ["StateGraphNormalization"]
     )
   ],
   dependencies: [
     .package(url: "https://github.com/VergeGroup/swift-typed-identifier.git", from: "2.0.4"),
-    // Needed for body macros on computed properties. Replace with a tagged release once swift-syntax includes
-    // https://github.com/swiftlang/swift-syntax/pull/3298.
-    .package(url: "https://github.com/swiftlang/swift-syntax.git", revision: "3b21f71cac439edc7295843b96c76ebf6a6d47c0"),
-    .package(url: "https://github.com/pointfreeco/swift-macro-testing.git", from: "0.6.5"),
+    .package(url: "https://github.com/swiftlang/swift-syntax.git", swiftSyntaxVersions),
   ],
   targets: [
     .macro(
       name: "StateGraphMacro",
+      dependencies: [
+        .product(name: "SwiftSyntaxMacros", package: "swift-syntax"),
+        .product(name: "SwiftCompilerPlugin", package: "swift-syntax"),
+      ]
+    ),
+    .macro(
+      name: "StateGraphNormalizationMacro",
       dependencies: [
         .product(name: "SwiftSyntaxMacros", package: "swift-syntax"),
         .product(name: "SwiftCompilerPlugin", package: "swift-syntax"),
@@ -47,9 +68,13 @@ let package = Package(
       ]
     ),
     .target(
+      name: "StateGraphAsyncDataStore",
+      dependencies: ["StateGraph"]
+    ),
+    .target(
       name: "StateGraphNormalization",
       dependencies: [
-        "StateGraph",
+        "StateGraphNormalizationMacro",
         .product(name: "TypedIdentifier", package: "swift-typed-identifier")
       ]
     ),
@@ -58,12 +83,18 @@ let package = Package(
       dependencies: [
         "StateGraphMacro",
         .product(name: "SwiftSyntaxMacrosTestSupport", package: "swift-syntax"),
-        .product(name: "MacroTesting", package: "swift-macro-testing"),
+      ]
+    ),
+    .testTarget(
+      name: "StateGraphNormalizationMacroTests",
+      dependencies: [
+        "StateGraphNormalizationMacro",
+        .product(name: "SwiftSyntaxMacrosTestSupport", package: "swift-syntax"),
       ]
     ),
     .testTarget(
       name: "StateGraphTests",
-      dependencies: ["StateGraph"]
+      dependencies: ["StateGraph", "StateGraphAsyncDataStore"]
     ),
     .testTarget(
       name: "StateGraphNormalizationTests",
