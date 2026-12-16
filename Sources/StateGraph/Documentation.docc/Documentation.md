@@ -53,8 +53,8 @@ final class CounterViewModel {
 - ``Computed``
 - ``Node``
 - ``GraphStored``
-- ``GraphComputed``
-- ``GraphComputedNode``
+- ``GraphComputed()``
+- ``GraphComputed(_:)``
 - ``withGraphTransaction(_:_:_:_:)``
 
 ### Persistence and Storage

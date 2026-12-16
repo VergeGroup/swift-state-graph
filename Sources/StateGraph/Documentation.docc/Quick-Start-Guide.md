@@ -30,7 +30,7 @@ Then add the dependency to your target:
 Let's create a simple counter that automatically tracks whether the count is even or odd:
 
 `@GraphComputed` requires Swift 6.4. For explicit node initialization on Swift 6.3,
-use `@GraphComputedNode` as described in <doc:Core-Concepts>.
+use `@GraphComputed(.manual)` as described in <doc:Core-Concepts>.
 
 ```swift
 import StateGraph

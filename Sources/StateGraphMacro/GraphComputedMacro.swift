@@ -111,11 +111,11 @@ public struct GraphComputedMacro: PeerMacro, BodyMacro {
     var message: String {
       switch self {
       case .requiresComputedProperty:
-        return "@GraphComputed requires a computed var with an explicit type; use @GraphComputedNode for a manually initialized node"
+        return "@GraphComputed requires a computed var with an explicit type; use @GraphComputed(.manual) for a manually initialized node"
       case .requiresSynchronousGetter:
         return "@GraphComputed requires a synchronous, read-only getter"
       case .requiresClassOwner:
-        return "@GraphComputed instance properties require a class owner; use @GraphComputedNode to store a node in a value type"
+        return "@GraphComputed instance properties require a class owner; use @GraphComputed(.manual) to store a node in a value type"
       }
     }
 

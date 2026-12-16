@@ -11,6 +11,12 @@
 @attached(body)
 public macro GraphComputed() = #externalMacro(module: "StateGraphMacro", type: "GraphComputedMacro")
 
+/// Selects how a computed property receives its node.
+public enum GraphComputedMode: Sendable {
+  /// Initialize the projected `$value` node yourself.
+  case manual
+}
+
 /// Exposes the value of a `Computed` node that you initialize through `$value`.
 ///
 /// Use this form when the node needs an explicit capture list, a custom computation
@@ -18,12 +24,12 @@ public macro GraphComputed() = #externalMacro(module: "StateGraphMacro", type: "
 /// without a body and initialize its projected node in the enclosing initializer.
 ///
 /// ```swift
-/// @GraphComputedNode var doubled: Int
+/// @GraphComputed(.manual) var doubled: Int
 /// // In init: $doubled = .init { [count = $count] _ in count.wrappedValue * 2 }
 /// ```
 @attached(accessor, names: named(get))
 @attached(peer, names: prefixed(`$`))
-public macro GraphComputedNode() = #externalMacro(module: "StateGraphMacro", type: "GraphComputedNodeMacro")
+public macro GraphComputed(_ mode: GraphComputedMode) = #externalMacro(module: "StateGraphMacro", type: "GraphComputedManualMacro")
 
 @attached(peer)
 public macro GraphIgnored() = #externalMacro(module: "StateGraphMacro", type: "IgnoredMacro")

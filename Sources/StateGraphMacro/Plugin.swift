@@ -8,7 +8,7 @@ struct Plugin: CompilerPlugin {
   let providingMacros: [Macro.Type] = [
     GraphViewMacro.self,
     GraphComputedMacro.self,
-    GraphComputedNodeMacro.self,
+    GraphComputedManualMacro.self,
     IgnoredMacro.self,
     GraphStoredMacro.self,
   ]

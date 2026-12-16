@@ -227,15 +227,15 @@ Read-only values derived from other nodes. They:
 `nonisolated` global, and static properties are supported. An instance node uses
 its owner's property body, so keep that owner alive while using the projected node.
 
-### Explicit Nodes (`@GraphComputedNode`)
+### Explicit Nodes (`@GraphComputed(.manual)`)
 
-Use `@GraphComputedNode` when you initialize the node yourself, for example to
+Use `@GraphComputed(.manual)` when you initialize the node yourself, for example to
 choose a capture list or use `Computed.Context`. This form also works with Swift 6.3.
 
 ```swift
 final class Counter {
   @GraphStored var count: Int = 0
-  @GraphComputedNode var doubled: Int
+  @GraphComputed(.manual) var doubled: Int
 
   init() {
     $doubled = .init { [count = $count] _ in count.wrappedValue * 2 }
@@ -244,7 +244,7 @@ final class Counter {
 ```
 
 **Migration:** Existing body-less `@GraphComputed` declarations become
-`@GraphComputedNode`; their `$value` initialization remains the same. Alternatively,
+`@GraphComputed(.manual)`; their `$value` initialization remains the same. Alternatively,
 move the calculation into a property body and use the new `@GraphComputed` syntax.
 
 ### Reactive Tracking

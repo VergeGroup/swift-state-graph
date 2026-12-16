@@ -4,7 +4,7 @@ import SwiftSyntaxBuilder
 import SwiftSyntaxMacros
 
 /// Exposes a manually initialized `Computed` node through a read-only property.
-public struct GraphComputedNodeMacro: PeerMacro, AccessorMacro {
+public struct GraphComputedManualMacro: PeerMacro, AccessorMacro {
 
   public static func expansion(
     of node: AttributeSyntax,
@@ -65,15 +65,15 @@ public struct GraphComputedNodeMacro: PeerMacro, AccessorMacro {
     var message: String {
       switch self {
       case .needsTypeAnnotation:
-        return "@GraphComputedNode requires a single property with an explicit type"
+        return "@GraphComputed(.manual) requires a single property with an explicit type"
       case .requiresUninitializedVariable:
-        return "@GraphComputedNode requires a strong var without an initializer; initialize its projected node in init"
+        return "@GraphComputed(.manual) requires a strong var without an initializer; initialize its projected node in init"
       case .cannotHaveBody:
-        return "@GraphComputedNode cannot have a body or property observers; use @GraphComputed for a computed body"
+        return "@GraphComputed(.manual) cannot have a body or property observers; use @GraphComputed for a computed body"
       }
     }
 
-    var diagnosticID: MessageID { MessageID(domain: "GraphComputedNodeMacro", id: "\(self)") }
+    var diagnosticID: MessageID { MessageID(domain: "GraphComputedManualMacro", id: "\(self)") }
     var severity: DiagnosticSeverity { .error }
   }
 }

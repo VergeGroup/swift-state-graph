@@ -187,7 +187,7 @@ private enum StaticComputedBodyModel {
 private enum ComputedNamespace {
   final class Model {
     @GraphStored var count: Int = 1
-    @GraphComputedNode var doubled: Int
+    @GraphComputed(.manual) var doubled: Int
 
     @GraphComputed var total: Int {
       count + doubled

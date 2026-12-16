@@ -18,10 +18,10 @@ final class CounterViewModel {
   @GraphStored
   var count: Int = 0
 
-  @GraphComputedNode
+  @GraphComputed(.manual)
   var isEven: Bool
 
-  @GraphComputedNode
+  @GraphComputed(.manual)
   var displayText: String
 
   init() {
@@ -105,13 +105,13 @@ final class TodoListViewModel {
   @GraphStored
   var filter: TodoFilter = .all
 
-  @GraphComputedNode
+  @GraphComputed(.manual)
   var filteredTodos: [Todo]
 
-  @GraphComputedNode
+  @GraphComputed(.manual)
   var completedCount: Int
 
-  @GraphComputedNode
+  @GraphComputed(.manual)
   var remainingCount: Int
 
   init() {
@@ -260,10 +260,10 @@ final class PhotoGalleryViewModel {
   @GraphStored
   var selectedCategory: PhotoCategory = .all
 
-  @GraphComputedNode
+  @GraphComputed(.manual)
   var filteredPhotos: [Photo]
 
-  @GraphComputedNode
+  @GraphComputed(.manual)
   var categoryCount: Int
 
   init() {
@@ -399,12 +399,12 @@ final class RegistrationFormViewModel {
   @GraphStored var password: String = ""
   @GraphStored var confirmPassword: String = ""
 
-  @GraphComputedNode var isFirstNameValid: Bool
-  @GraphComputedNode var isLastNameValid: Bool
-  @GraphComputedNode var isEmailValid: Bool
-  @GraphComputedNode var isPasswordValid: Bool
-  @GraphComputedNode var isConfirmPasswordValid: Bool
-  @GraphComputedNode var isFormValid: Bool
+  @GraphComputed(.manual) var isFirstNameValid: Bool
+  @GraphComputed(.manual) var isLastNameValid: Bool
+  @GraphComputed(.manual) var isEmailValid: Bool
+  @GraphComputed(.manual) var isPasswordValid: Bool
+  @GraphComputed(.manual) var isConfirmPasswordValid: Bool
+  @GraphComputed(.manual) var isFormValid: Bool
 
   init() {
     self.$isFirstNameValid = .init { [$firstName] _ in
@@ -536,7 +536,7 @@ final class DataViewModel {
   @GraphStored var data: [Item]? = nil
   @GraphStored var error: Error? = nil
 
-  @GraphComputedNode var viewState: ViewState
+  @GraphComputed(.manual) var viewState: ViewState
 
   init() {
     self.$viewState = .init { [$isLoading, $data, $error] _ in

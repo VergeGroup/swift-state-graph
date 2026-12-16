@@ -8,7 +8,7 @@ Swift State Graph integrates naturally with SwiftUI, providing automatic UI upda
 
 ## Basic Integration
 
-The simplest way to use Swift State Graph with SwiftUI is to create a view model with `@GraphStored` and `@GraphComputedNode` properties:
+The simplest way to use Swift State Graph with SwiftUI is to create a view model with `@GraphStored` and `@GraphComputed(.manual)` properties:
 
 ```swift
 import SwiftUI
@@ -18,10 +18,10 @@ final class CounterViewModel {
   @GraphStored
   var count: Int = 0
 
-  @GraphComputedNode
+  @GraphComputed(.manual)
   var isEven: Bool
 
-  @GraphComputedNode
+  @GraphComputed(.manual)
   var displayText: String
 
   init() {
@@ -74,7 +74,7 @@ final class FormViewModel {
   @GraphStored
   var age: Double = 18
 
-  @GraphComputedNode
+  @GraphComputed(.manual)
   var isValid: Bool
 
   init() {
@@ -193,10 +193,10 @@ final class BookLibraryViewModel {
   @GraphStored
   var searchText: String = ""
 
-  @GraphComputedNode
+  @GraphComputed(.manual)
   var filteredBooks: [Book]
 
-  @GraphComputedNode
+  @GraphComputed(.manual)
   var selectedBook: Book?
 
   init() {
@@ -255,13 +255,13 @@ final class TodoListViewModel {
   @GraphStored
   var filter: TodoFilter = .all
 
-  @GraphComputedNode
+  @GraphComputed(.manual)
   var filteredTodos: [Todo]
 
-  @GraphComputedNode
+  @GraphComputed(.manual)
   var completedCount: Int
 
-  @GraphComputedNode
+  @GraphComputed(.manual)
   var remainingCount: Int
 
   init() {
@@ -441,10 +441,10 @@ final class ShoppingCartViewModel {
   @GraphStored
   var items: [CartItem] = []
 
-  @GraphComputedNode
+  @GraphComputed(.manual)
   var canCheckout: Bool
 
-  @GraphComputedNode
+  @GraphComputed(.manual)
   var checkoutButtonTitle: String
 
   init() {
@@ -524,7 +524,7 @@ final class DataViewModel {
   @GraphStored
   var error: Error? = nil
 
-  @GraphComputedNode
+  @GraphComputed(.manual)
   var viewState: ViewState
 
   init() {

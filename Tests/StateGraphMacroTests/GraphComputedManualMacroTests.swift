@@ -3,15 +3,15 @@ import SwiftSyntaxMacrosTestSupport
 import XCTest
 @testable import StateGraphMacro
 
-final class GraphComputedNodeMacroTests: XCTestCase {
+final class GraphComputedManualMacroTests: XCTestCase {
 
-  private let macros: [String: Macro.Type] = ["GraphComputedNode": GraphComputedNodeMacro.self]
+  private let macros: [String: Macro.Type] = ["GraphComputed": GraphComputedManualMacro.self]
 
   func test_explicit_node_keeps_projected_initialization() {
     assertMacroExpansion(
       """
       final class Model {
-        @GraphComputedNode
+        @GraphComputed(.manual)
         var doubled: Int
 
         init(node: Computed<Int>) {
@@ -43,7 +43,7 @@ final class GraphComputedNodeMacroTests: XCTestCase {
     assertMacroExpansion(
       """
       public struct Model {
-        @GraphComputedNode
+        @GraphComputed(.manual)
         public var doubled: Int
       }
       """,
@@ -68,7 +68,7 @@ final class GraphComputedNodeMacroTests: XCTestCase {
     assertMacroExpansion(
       """
       final class Model {
-        @GraphComputedNode
+        @GraphComputed(.manual)
         var doubled: Int { count * 2 }
       }
       """,
@@ -79,7 +79,7 @@ final class GraphComputedNodeMacroTests: XCTestCase {
       """,
       diagnostics: [
         DiagnosticSpec(
-          message: "@GraphComputedNode cannot have a body or property observers; use @GraphComputed for a computed body",
+          message: "@GraphComputed(.manual) cannot have a body or property observers; use @GraphComputed for a computed body",
           line: 2,
           column: 3
         )

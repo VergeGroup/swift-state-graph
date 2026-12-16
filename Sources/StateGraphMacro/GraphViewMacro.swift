@@ -29,18 +29,11 @@ extension GraphViewMacro: MemberAttributeMacro {
       return []
     }
 
-    let existingAttributes = variableDecl.attributes.map { $0.trimmed.description }
-
-    let ignoreMacros = Set(
-      [
-        "@GraphStored",
-        "@GraphComputed",
-        "@GraphComputedNode",
-        "@GraphIgnored",
-      ]
-    )
-
-    if existingAttributes.filter({ ignoreMacros.contains($0) }).count > 0 {
+    let ignoredAttributes: Set<String> = ["GraphStored", "GraphComputed", "GraphIgnored"]
+    if variableDecl.attributes.contains(where: { element in
+      guard let attribute = element.as(AttributeSyntax.self) else { return false }
+      return ignoredAttributes.contains(attribute.attributeName.trimmedDescription)
+    }) {
       return []
     }
 

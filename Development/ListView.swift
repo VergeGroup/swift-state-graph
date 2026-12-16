@@ -51,7 +51,7 @@
 //  @GraphStored
 //  var author: AuthorEntity
 //  
-//  @GraphComputedNode
+//  @GraphComputed(.manual)
 //  var tags: [TagEntity] = []
 //
 //  init(

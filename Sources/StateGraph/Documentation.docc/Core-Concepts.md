@@ -60,7 +60,7 @@ final class AppSettings {
   @GraphUserDefault("userName")
   var userName: String = ""
 
-  @GraphComputedNode
+  @GraphComputed(.manual)
   var welcomeMessage: String
 
   init() {
@@ -277,14 +277,14 @@ nodes refer weakly to their owner; the owner must remain alive when you evaluate
 
 ### Initializing a Node Explicitly
 
-Use `@GraphComputedNode` when you need an explicit capture list, computation context,
+Use `@GraphComputed(.manual)` when you need an explicit capture list, computation context,
 or a projected node that can outlive its owner. This form also works with Swift 6.3:
 
 ```swift
 final class PersonViewModel {
   @GraphStored var firstName: String = ""
   @GraphStored var lastName: String = ""
-  @GraphComputedNode var fullName: String
+  @GraphComputed(.manual) var fullName: String
 
   init() {
     $fullName = .init { [firstName = $firstName, lastName = $lastName] _ in
@@ -294,8 +294,8 @@ final class PersonViewModel {
 }
 ```
 
-Existing body-less `@GraphComputed` declarations must be renamed to
-`@GraphComputedNode`, or migrated to the property-body form.
+For existing body-less `@GraphComputed` declarations, add `(.manual)` or move the
+calculation into the property body.
 
 ### Characteristics of Computed Nodes
 
@@ -340,13 +340,13 @@ final class ShoppingCartViewModel {
   @GraphStored
   var taxRate: Double = 0.08
   
-  @GraphComputedNode
+  @GraphComputed(.manual)
   var subtotal: Double
   
-  @GraphComputedNode
+  @GraphComputed(.manual)
   var tax: Double
   
-  @GraphComputedNode
+  @GraphComputed(.manual)
   var total: Double
   
   init() {

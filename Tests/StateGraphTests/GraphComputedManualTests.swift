@@ -2,7 +2,7 @@ import Testing
 import StateGraph
 
 @Suite
-struct GraphComputedNodeTests {
+struct GraphComputedManualTests {
 
   @Test
   func explicitNodeCachesReadsAndTracksDependencies() {
@@ -60,7 +60,7 @@ struct GraphComputedNodeTests {
 
 /// Exposes a node whose capture list determines its lifetime independently of this model.
 private final class ExplicitComputedModel {
-  @GraphComputedNode var doubled: Int
+  @GraphComputed(.manual) var doubled: Int
 
   init(node: Computed<Int>) {
     $doubled = node
@@ -69,7 +69,7 @@ private final class ExplicitComputedModel {
 
 /// Shares an explicitly supplied computed node across value copies.
 private struct ExplicitComputedValue {
-  @GraphComputedNode var doubled: Int
+  @GraphComputed(.manual) var doubled: Int
 
   init(node: Computed<Int>) {
     $doubled = node
