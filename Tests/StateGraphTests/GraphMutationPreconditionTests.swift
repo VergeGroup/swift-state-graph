@@ -1,4 +1,5 @@
-#if DEBUG
+// Swift Testing does not support exit tests on Android.
+#if DEBUG && !os(Android)
 import Testing
 
 @testable import StateGraph
