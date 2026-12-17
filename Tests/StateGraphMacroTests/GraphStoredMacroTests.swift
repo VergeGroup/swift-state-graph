@@ -41,7 +41,7 @@ final class GraphStoredMacroTests: XCTestCase {
 
         @GraphIgnored let $count: Stored<Int> = .init(name: "count", wrappedValue: 0)
 
-        @GraphIgnored private nonisolated(unsafe) var $__init_count: GraphStoredInitMarker = .init()
+        @GraphIgnored private nonisolated(unsafe) var $__init_count: StateGraph::_GraphStoredInitMarker = .init()
 
       }
       """,
@@ -81,7 +81,7 @@ final class GraphStoredMacroTests: XCTestCase {
 
         @GraphIgnored let $createdAt = StateGraph::Stored(name: "createdAt", wrappedValue: Date.now)
 
-        @GraphIgnored private nonisolated(unsafe) var $__init_createdAt: GraphStoredInitMarker = .init()
+        @GraphIgnored private nonisolated(unsafe) var $__init_createdAt: StateGraph::_GraphStoredInitMarker = .init()
 
       }
       """,
@@ -120,7 +120,7 @@ final class GraphStoredMacroTests: XCTestCase {
         @GraphIgnored
           private let $value: Stored<Int> = .init(name: "value", wrappedValue: 0)
 
-        @GraphIgnored private nonisolated(unsafe) var $__init_value: GraphStoredInitMarker = .init()
+        @GraphIgnored private nonisolated(unsafe) var $__init_value: StateGraph::_GraphStoredInitMarker = .init()
       }
       """,
       macros: macros,
@@ -159,7 +159,7 @@ final class GraphStoredMacroTests: XCTestCase {
 
         @GraphIgnored let $count: Stored<Int> = .init(name: "count", wrappedValue: 0)
 
-        @GraphIgnored private nonisolated(unsafe) var $__init_count: GraphStoredInitMarker = .init()
+        @GraphIgnored private nonisolated(unsafe) var $__init_count: StateGraph::_GraphStoredInitMarker = .init()
 
       }
       """,
@@ -199,7 +199,7 @@ final class GraphStoredMacroTests: XCTestCase {
 
         @GraphIgnored let $count = StateGraph::Stored(name: "count", wrappedValue: 0)
 
-        @GraphIgnored private nonisolated(unsafe) var $__init_count: GraphStoredInitMarker = .init()
+        @GraphIgnored private nonisolated(unsafe) var $__init_count: StateGraph::_GraphStoredInitMarker = .init()
 
       }
       """,
@@ -346,7 +346,7 @@ final class GraphStoredMacroTests: XCTestCase {
 
         @GraphIgnored let $count: Stored<Int?> = .init(name: "count", wrappedValue: nil)
 
-        @GraphIgnored private nonisolated(unsafe) var $__init_count: GraphStoredInitMarker = .init()
+        @GraphIgnored private nonisolated(unsafe) var $__init_count: StateGraph::_GraphStoredInitMarker = .init()
 
       }
       """,
@@ -386,7 +386,7 @@ final class GraphStoredMacroTests: XCTestCase {
 
         @GraphIgnored let $community: Stored<Community?> = .init(name: "community", wrappedValue: nil)
 
-        @GraphIgnored private nonisolated(unsafe) var $__init_community: GraphStoredInitMarker = .init()
+        @GraphIgnored private nonisolated(unsafe) var $__init_community: StateGraph::_GraphStoredInitMarker = .init()
 
       }
       """,
