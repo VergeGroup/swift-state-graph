@@ -275,6 +275,24 @@ The macro creates a node on first access and exposes it through `$fullName` or
 `$initials`. It supports class instance, global, and static properties. Instance
 nodes refer weakly to their owner; the owner must remain alive when you evaluate them.
 
+### Inherited Static Properties
+
+An inherited static property keeps one node per receiving type. For example,
+`Child.label` evaluates the body with `Child.self`, even if `Base.label` was read first.
+
+```swift
+class Base {
+  @GraphComputed static var label: String { String(describing: self) }
+}
+final class Child: Base {}
+
+print(Base.label)  // Base
+print(Child.label) // Child
+```
+
+Repeated reads of `Child.$label` return the same node. `Base.$label` is a separate
+node with its own cached value and dependencies.
+
 ### Computing Values in a Main Actor Model
 
 A ``Computed`` node can evaluate synchronously on any executor. Swift checks the
