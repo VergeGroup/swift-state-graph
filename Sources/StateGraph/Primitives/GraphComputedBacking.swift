@@ -83,3 +83,37 @@ public struct GraphComputedGlobalBacking<Value: SendableMetatype>: ~Copyable, @u
     }
   }
 }
+
+/// Stores one node per receiving type for an inherited static `@GraphComputed`.
+/// The macro passes the getter's metatype to both the cache and the computation.
+public struct GraphComputedStaticBacking<Value: SendableMetatype>: ~Copyable, Sendable {
+  private struct State: Sendable {
+    var first: (key: ObjectIdentifier, node: Computed<Value>)?
+    var others = Dictionary<ObjectIdentifier, Computed<Value>>()
+  }
+
+  private let cache = AllocatedLock(initialState: State())
+
+  public init() {}
+
+  public func node<Owner: SendableMetatype>(
+    for receiver: Owner.Type,
+    makeNode: (Owner.Type) -> Computed<Value>
+  ) -> Computed<Value> {
+    cache.withLockUnchecked { state in
+      let key = ObjectIdentifier(receiver)
+      // A single receiver never needs a dictionary lookup or insertion.
+      guard let first = state.first else {
+        let node = makeNode(receiver)
+        state.first = (key, node)
+        return node
+      }
+      if first.key == key { return first.node }
+      if let node = state.others[key] { return node }
+
+      let node = makeNode(receiver)
+      state.others[key] = node
+      return node
+    }
+  }
+}

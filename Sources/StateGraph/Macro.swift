@@ -4,6 +4,9 @@
 /// Supports class instance, global, and static properties with a synchronous, read-only
 /// body. Requires Swift 6.4. Keep the instance alive when reading its projected node.
 ///
+/// An inherited static property caches a separate node for each receiving type.
+/// Its body sees that type as `self`, even when a subclass is the first caller.
+///
 /// The projected `Computed` can evaluate on any executor. Swift checks the body
 /// as `nonisolated`. On an actor-isolated class, mark thread-safe graph inputs
 /// `nonisolated` so the body can read them. Mark this property `nonisolated` too
