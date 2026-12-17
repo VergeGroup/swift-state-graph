@@ -21,9 +21,7 @@ final class GraphComputedMacroTests: XCTestCase {
       expandedSource: """
       public final class Model {
         public var doubled: Int {
-          return Swift.withExtendedLifetime(self) {
-            self.$doubled.wrappedValue
-          }
+          return _doubled.read(owner: self, node: $doubled)
         }
 
         @GraphIgnored
@@ -62,9 +60,7 @@ final class GraphComputedMacroTests: XCTestCase {
       expandedSource: """
       final class Model {
         var doubled: Int {
-          return Swift.withExtendedLifetime(self) {
-            self.$doubled.wrappedValue
-          }
+          return _doubled.read(owner: self, node: $doubled)
         }
 
         @GraphIgnored
