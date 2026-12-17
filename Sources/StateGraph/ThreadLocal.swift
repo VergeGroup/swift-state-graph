@@ -159,6 +159,7 @@ enum ThreadLocal: Sendable {
 
   static let registration: ThreadLocalValue<TrackingRegistration> = .init()
   static let subscriptions: ThreadLocalValue<Subscriptions> = .init()
+  static let deinitializingOwners: ThreadLocalValue<[ObjectIdentifier: AnyObject]> = .init()
   static let currentNode: ThreadLocalValue<any TypeErasedNode> = .init()
   static let currentCancellable: ThreadLocalValue<GraphTrackingCancellable> = .init()
   static let graphTransaction: ThreadLocalValue<GraphTransactionContext> = .init()

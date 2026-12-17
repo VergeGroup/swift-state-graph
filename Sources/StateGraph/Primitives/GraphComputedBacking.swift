@@ -17,6 +17,23 @@ public struct GraphComputedBacking<
     self.cachedNode = .init(uncheckedState: nil)
   }
 
+  /// A direct getter has a valid receiver even after Swift stops loading weak
+  /// references in deinit. Keep it available only for this synchronous read.
+  public func read(owner: Owner, node: Computed<Value>) -> Value {
+    weak var liveOwner = owner
+    if liveOwner != nil {
+      return withExtendedLifetime(owner) { node.wrappedValue }
+    }
+
+    // A dirty node can refresh upstream properties before entering their getters.
+    // Make the receiver available to those rules as well, on this thread only.
+    var owners = ThreadLocal.deinitializingOwners.value ?? [:]
+    owners[ObjectIdentifier(owner)] = owner
+    return ThreadLocal.deinitializingOwners.withValue(owners) {
+      node.wrappedValue
+    }
+  }
+
   public func node(
     owner: Owner,
     makeNode: (@escaping @Sendable (inout Computed<Value>.Context) -> Value) -> Computed<Value>
@@ -29,7 +46,7 @@ public struct GraphComputedBacking<
       let owner = GraphComputedWeakOwner(owner)
       let rule = self.rule
       let node = makeNode { _ in
-        guard let owner = owner.value else {
+        guard let owner = owner.resolve() else {
           fatalError("GraphComputed owner was released before its computed node")
         }
         return rule(owner)
@@ -43,10 +60,16 @@ public struct GraphComputedBacking<
 /// Captures an instance without making its generated node retain the owner.
 private struct GraphComputedWeakOwner<Owner: AnyObject>: ~Copyable, @unchecked Sendable {
 
-  weak var value: Owner?
+  private weak var value: Owner?
+  private let id: ObjectIdentifier
 
   init(_ value: Owner) {
     self.value = value
+    self.id = ObjectIdentifier(value)
+  }
+
+  func resolve() -> Owner? {
+    value ?? (ThreadLocal.deinitializingOwners.value?[id] as? Owner)
   }
 }
 

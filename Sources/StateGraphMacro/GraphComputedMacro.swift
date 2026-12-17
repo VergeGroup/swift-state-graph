@@ -138,9 +138,8 @@ public struct GraphComputedMacro: PeerMacro, BodyMacro {
       return []
     }
 
-    // The node captures its owner weakly. A temporary owner must survive the read.
     if !variable.isStatic, context.lexicalContext.contains(where: { $0.is(ClassDeclSyntax.self) }) {
-      return ["return Swift.withExtendedLifetime(self) { self.$\(raw: variable.name).wrappedValue }"]
+      return ["return _\(raw: variable.name).read(owner: self, node: $\(raw: variable.name))"]
     }
     return ["return $\(raw: variable.name).wrappedValue"]
   }
