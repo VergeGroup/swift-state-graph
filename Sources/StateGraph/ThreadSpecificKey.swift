@@ -77,6 +77,8 @@ import Darwin
 import Glibc
 #elseif canImport(Musl)
 import Musl
+#elseif canImport(Android)
+import Android
 #endif
 
 /// A process-lifetime key, created once by a static property. A non-nil

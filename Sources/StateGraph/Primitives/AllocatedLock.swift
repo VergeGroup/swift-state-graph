@@ -4,18 +4,20 @@ import Darwin.os.lock
 import Glibc
 #elseif canImport(Musl)
 import Musl
+#elseif canImport(Android)
+import Android
 #elseif canImport(WinSDK)
 import WinSDK
 #else
-#error("AllocatedLock requires Darwin, Glibc, Musl, or WinSDK")
+#error("AllocatedLock requires Darwin, Glibc, Musl, Android, or WinSDK")
 #endif
 
 /// A shared, nonrecursive lock that owns the state it protects.
 ///
 /// Copies of this value share one allocation containing both the state and the
 /// platform lock. The lock therefore keeps a stable address until the last copy
-/// is released. Apple platforms use `os_unfair_lock`, Linux uses `pthread_mutex_t`,
-/// and Windows uses an exclusive `SRWLOCK`.
+/// is released. Apple platforms use `os_unfair_lock`, Linux and Android use
+/// `pthread_mutex_t`, and Windows uses an exclusive `SRWLOCK`.
 ///
 /// Use ``withLock(_:)`` to read or mutate state synchronously. The body must not
 /// acquire this lock again or suspend. Fairness is not guaranteed.
@@ -132,7 +134,7 @@ public struct AllocatedLock<State>: @unchecked Sendable {
     #if canImport(Darwin.os.lock)
     @usableFromInline
     internal typealias Primitive = os_unfair_lock
-    #elseif canImport(Glibc) || canImport(Musl)
+    #elseif canImport(Glibc) || canImport(Musl) || canImport(Android)
     @usableFromInline
     internal typealias Primitive = pthread_mutex_t
     #elseif canImport(WinSDK)
@@ -144,7 +146,7 @@ public struct AllocatedLock<State>: @unchecked Sendable {
     internal static func initialize(_ pointer: UnsafeMutablePointer<Primitive>) {
       #if canImport(Darwin.os.lock)
       pointer.initialize(to: os_unfair_lock())
-      #elseif canImport(Glibc) || canImport(Musl)
+      #elseif canImport(Glibc) || canImport(Musl) || canImport(Android)
       let result = pthread_mutex_init(pointer, nil)
       precondition(result == 0, "pthread_mutex_init failed: \(result)")
       #elseif canImport(WinSDK)
@@ -154,7 +156,7 @@ public struct AllocatedLock<State>: @unchecked Sendable {
 
     @inlinable
     internal static func deinitialize(_ pointer: UnsafeMutablePointer<Primitive>) {
-      #if canImport(Glibc) || canImport(Musl)
+      #if canImport(Glibc) || canImport(Musl) || canImport(Android)
       let result = pthread_mutex_destroy(pointer)
       precondition(result == 0, "pthread_mutex_destroy failed: \(result)")
       #endif
@@ -165,7 +167,7 @@ public struct AllocatedLock<State>: @unchecked Sendable {
     internal static func lock(_ pointer: UnsafeMutablePointer<Primitive>) {
       #if canImport(Darwin.os.lock)
       os_unfair_lock_lock(pointer)
-      #elseif canImport(Glibc) || canImport(Musl)
+      #elseif canImport(Glibc) || canImport(Musl) || canImport(Android)
       let result = pthread_mutex_lock(pointer)
       precondition(result == 0, "pthread_mutex_lock failed: \(result)")
       #elseif canImport(WinSDK)
@@ -177,7 +179,7 @@ public struct AllocatedLock<State>: @unchecked Sendable {
     internal static func unlock(_ pointer: UnsafeMutablePointer<Primitive>) {
       #if canImport(Darwin.os.lock)
       os_unfair_lock_unlock(pointer)
-      #elseif canImport(Glibc) || canImport(Musl)
+      #elseif canImport(Glibc) || canImport(Musl) || canImport(Android)
       let result = pthread_mutex_unlock(pointer)
       precondition(result == 0, "pthread_mutex_unlock failed: \(result)")
       #elseif canImport(WinSDK)
@@ -189,7 +191,7 @@ public struct AllocatedLock<State>: @unchecked Sendable {
     internal static func lockIfAvailable(_ pointer: UnsafeMutablePointer<Primitive>) -> Bool {
       #if canImport(Darwin.os.lock)
       return os_unfair_lock_trylock(pointer)
-      #elseif canImport(Glibc) || canImport(Musl)
+      #elseif canImport(Glibc) || canImport(Musl) || canImport(Android)
       let result = pthread_mutex_trylock(pointer)
       if result == EBUSY { return false }
       precondition(result == 0, "pthread_mutex_trylock failed: \(result)")

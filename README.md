@@ -405,6 +405,22 @@ final class ViewModel {
 - Swift 6.3+
 - Apple deployment targets include iOS 17+ and macOS 14+.
 
+### Cross-compiling the core library for Android
+
+Follow the [Swift SDK for Android setup guide](https://www.swift.org/documentation/articles/swift-sdk-for-android-getting-started.html)
+to install matching versions of the open-source Swift toolchain and the
+Swift SDK for Android, then link the Android NDK. To build for ARM64 at API
+level 23 with Swift 6.4.2, run this command from the package root.
+
+```sh
+swift build --product StateGraph --swift-sdk swift-6.4.2-RELEASE_android \
+  --triple aarch64-unknown-linux-android23
+```
+
+For x86_64 emulators, use `x86_64-unknown-linux-android23` instead.
+SwiftPM builds the macro plugin on the host and produces `libStateGraph.so`
+for Android. Apps must also bundle the required Swift runtime libraries.
+
 ### Checking the core library on Windows 11 x64
 
 Install [Swift for Windows](https://www.swift.org/install/windows/) with the
