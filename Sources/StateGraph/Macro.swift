@@ -1,3 +1,6 @@
+// Prefix public types used only by client-side macro expansions with "_".
+// Refer to them through StateGraph:: so client declarations cannot shadow them.
+
 /// Caches a computed property's body in a lazily created `Computed` node.
 ///
 /// Reads track graph dependencies and reuse the cached value until a dependency changes.
@@ -69,7 +72,7 @@ public macro GraphStored() = #externalMacro(module: "StateGraphMacro", type: "Gr
 /// continue to use the same `Stored` node.
 ///
 /// This type is public so generated code in client modules can use the workaround.
-public struct GraphStoredInitMarker: Hashable, Sendable {
+public struct _GraphStoredInitMarker: Hashable, Sendable {
   public init() {}
 }
 

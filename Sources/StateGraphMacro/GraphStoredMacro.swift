@@ -229,7 +229,7 @@ extension GraphStoredMacro: PeerMacro {
   /// Gives the workaround marker a default so synthesized `Decodable` can omit it
   /// from `CodingKeys`.
   private static func createInitMarkerDeclaration(propertyName: String) -> DeclSyntax {
-    "@GraphIgnored private nonisolated(unsafe) var $__init_\(raw: propertyName): GraphStoredInitMarker = .init()"
+    "@GraphIgnored private nonisolated(unsafe) var $__init_\(raw: propertyName): StateGraph::_GraphStoredInitMarker = .init()"
   }
 }
 

@@ -2,7 +2,7 @@
 ///
 /// This type is public so macro expansions in client modules can reference it. Create graph
 /// computed properties with `@GraphComputed` instead of using this type directly.
-public struct GraphComputedBacking<
+public struct _GraphComputedBacking<
   Owner: AnyObject,
   Value: SendableMetatype
 >: ~Copyable, @unchecked Sendable {
@@ -77,7 +77,7 @@ private struct GraphComputedWeakOwner<Owner: AnyObject>: ~Copyable, @unchecked S
 ///
 /// This type is public so macro expansions in client modules can reference it. Create graph
 /// computed properties with `@GraphComputed` instead of using this type directly.
-public struct GraphComputedGlobalBacking<Value: SendableMetatype>: ~Copyable, @unchecked Sendable {
+public struct _GraphComputedGlobalBacking<Value: SendableMetatype>: ~Copyable, @unchecked Sendable {
 
   private let rule: @Sendable () -> Value
   private let cachedNode: AllocatedLock<Computed<Value>?>
@@ -109,7 +109,7 @@ public struct GraphComputedGlobalBacking<Value: SendableMetatype>: ~Copyable, @u
 
 /// Stores one node per receiving type for an inherited static `@GraphComputed`.
 /// The macro passes the getter's metatype to both the cache and the computation.
-public struct GraphComputedStaticBacking<Value: SendableMetatype>: ~Copyable, Sendable {
+public struct _GraphComputedStaticBacking<Value: SendableMetatype>: ~Copyable, Sendable {
   private struct State: Sendable {
     var first: (key: ObjectIdentifier, node: Computed<Value>)?
     var others = Dictionary<ObjectIdentifier, Computed<Value>>()

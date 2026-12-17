@@ -25,7 +25,7 @@ final class GraphComputedMacroTests: XCTestCase {
         }
 
         @GraphIgnored
-        private let _doubled: GraphComputedBacking<Model, Int> = .init { owner in
+        private let _doubled: StateGraph::_GraphComputedBacking<Model, Int> = .init { owner in
           owner._compute_doubled()
         }
 
@@ -64,7 +64,7 @@ final class GraphComputedMacroTests: XCTestCase {
         }
 
         @GraphIgnored
-        private let _doubled: GraphComputedBacking<Model, Int> = .init { owner in
+        private let _doubled: StateGraph::_GraphComputedBacking<Model, Int> = .init { owner in
           owner._compute_doubled()
         }
 
@@ -100,7 +100,7 @@ final class GraphComputedMacroTests: XCTestCase {
       }
 
       @GraphIgnored
-      private let _doubled: GraphComputedGlobalBacking<Int> = .init {
+      private let _doubled: StateGraph::_GraphComputedGlobalBacking<Int> = .init {
         _compute_doubled()
       }
 
@@ -139,7 +139,7 @@ final class GraphComputedMacroTests: XCTestCase {
           }
 
           @GraphIgnored
-          private static let _doubled: GraphComputedGlobalBacking<Int> = .init {
+          private static let _doubled: StateGraph::_GraphComputedGlobalBacking<Int> = .init {
             _compute_doubled()
           }
 
@@ -179,7 +179,7 @@ final class GraphComputedMacroTests: XCTestCase {
         }
 
         @GraphIgnored
-        private static let _doubled = GraphComputedStaticBacking<Int>()
+        private static let _doubled = StateGraph::_GraphComputedStaticBacking<Int>()
 
         @GraphIgnored
         static var $doubled: Computed<Int> {

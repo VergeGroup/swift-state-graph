@@ -52,7 +52,7 @@ public struct GraphComputedMacro: PeerMacro, BodyMacro {
       return [
         """
         @GraphIgnored
-        private let _\(raw: name): GraphComputedBacking<\(ownerType), \(type)> = .init { owner in
+        private let _\(raw: name): StateGraph::_GraphComputedBacking<\(ownerType), \(type)> = .init { owner in
           owner._compute_\(raw: name)()
         }
         """,
@@ -79,7 +79,7 @@ public struct GraphComputedMacro: PeerMacro, BodyMacro {
     if variable.isStatic && needsReceiverCache(enclosingType) {
       backing = """
         @GraphIgnored
-        private static let _\(raw: name) = GraphComputedStaticBacking<\(type)>()
+        private static let _\(raw: name) = StateGraph::_GraphComputedStaticBacking<\(type)>()
         """
       lookup = """
         _\(raw: name).node(for: self) { receiver in
@@ -91,7 +91,7 @@ public struct GraphComputedMacro: PeerMacro, BodyMacro {
     } else {
       backing = """
         @GraphIgnored
-        private \(raw: staticModifier)let _\(raw: name): GraphComputedGlobalBacking<\(type)> = .init {
+        private \(raw: staticModifier)let _\(raw: name): StateGraph::_GraphComputedGlobalBacking<\(type)> = .init {
           _compute_\(raw: name)()
         }
         """
