@@ -1517,11 +1517,15 @@ struct GraphTransactionTests {
   }
 
 #if DEBUG
+  /// Holds the process-wide publication gate closed while a Computed read is in flight.
+  ///
+  /// Suites running concurrently may block on that gate from the main actor or a
+  /// cooperative-executor worker. Every step between closing and reopening the gate
+  /// therefore runs on dedicated threads, and the async test task only awaits the outcome.
   @Test
-  @MainActor
   func observationSnapshotWaitsForAnInFlightComputedRead() async {
     let source = Stored(wrappedValue: 0)
-    let descriptorStarted = TestSignal()
+    let descriptorStarted = TestThreadSignal()
     let resumeDescriptor = TestThreadGate()
     let shouldPauseDescriptor = LockedBox(true)
     let initialObservedValue = LockedBox<Int?>(nil)
@@ -1529,6 +1533,13 @@ struct GraphTransactionTests {
     let observerReadFinished = TestSignal()
     let transactionFinished = TestSignal()
     let observationDelivered = TestSignal()
+    let coordinatorFinished = TestSignal()
+    let scenarioResult = OSAllocatedUnfairLock(
+      initialState: (
+        descriptorStarted: false,
+        didObserveBlockedPublisher: false
+      )
+    )
 
     let computed = Computed { _ in
       var shouldPause = false
@@ -1538,7 +1549,8 @@ struct GraphTransactionTests {
       }
       if shouldPause {
         descriptorStarted.signal()
-        resumeDescriptor.wait(until: Date().addingTimeInterval(5))
+        // A backstop only; the coordinator normally opens the gate much earlier.
+        resumeDescriptor.wait(until: Date().addingTimeInterval(10))
       }
       return source.wrappedValue
     }
@@ -1553,29 +1565,38 @@ struct GraphTransactionTests {
       observerReadFinished.signal()
     }.start()
 
-    #expect(await descriptorStarted.wait(for: .seconds(5)))
-
+    // The coordinator reopens the gate itself as soon as the publisher blocks. Handing
+    // that step back to the test task could stall every graph reader in the process.
     Thread {
-      withGraphTransaction {
-        source.wrappedValue = 1
+      defer {
+        resumeDescriptor.open()
+        coordinatorFinished.signal()
       }
-      transactionFinished.signal()
-    }.start()
 
-    let publisherWaitFinished = TestSignal()
-    let didObserveBlockedPublisher = LockedBox(false)
-    Thread {
+      let didStart = descriptorStarted.wait(until: Date().addingTimeInterval(5))
+      scenarioResult.withLock { $0.descriptorStarted = didStart }
+      guard didStart else { return }
+
+      Thread {
+        withGraphTransaction {
+          source.wrappedValue = 1
+        }
+        transactionFinished.signal()
+      }.start()
+
+      // Writers in other suites can delay this transaction's admission, so allow the
+      // full budget. The wait returns as soon as any publisher blocks, so a longer
+      // deadline never keeps the gate closed longer.
       let didBlock = GraphTransactionCoordinator.shared.__testing__waitForPublisherToBlock(
-        until: Date().addingTimeInterval(1)
+        until: Date().addingTimeInterval(5)
       )
-      didObserveBlockedPublisher.update { $0 = didBlock }
-      publisherWaitFinished.signal()
+      scenarioResult.withLock { $0.didObserveBlockedPublisher = didBlock }
     }.start()
 
-    #expect(await publisherWaitFinished.wait(for: .seconds(5)))
-    #expect(didObserveBlockedPublisher.value)
-
-    resumeDescriptor.open()
+    #expect(await coordinatorFinished.wait(for: .seconds(15)))
+    let result = scenarioResult.withLock { $0 }
+    #expect(result.descriptorStarted)
+    #expect(result.didObserveBlockedPublisher)
 
     #expect(await observerReadFinished.wait(for: .seconds(5)))
     #expect(await transactionFinished.wait(for: .seconds(5)))
@@ -2040,9 +2061,11 @@ struct GraphTransactionTests {
 
   @Test
   func callbackCanWaitForTransactionQueuedBehindItsCompletedTransaction() async {
-    let firstTransactionStarted = TestSignal()
-    let releaseFirstTransaction = TestThreadGate()
-    let secondTransactionCallStarted = TestSignal()
+    let secondTransactionCallStarted = TestThreadSignal()
+    let didStartSecondTransaction = LockedBox(false)
+#if DEBUG
+    let didObserveQueuedTransaction = LockedBox(false)
+#endif
     let secondTransactionFinished = TestThreadGate()
     let sourceWriterFinished = TestSignal()
     let callbackObservedSecondCompletion = LockedBox(false)
@@ -2052,13 +2075,25 @@ struct GraphTransactionTests {
 
     source.onDidSet { _, _ in
       withGraphTransaction {
-        firstTransactionStarted.signal()
+        // This transaction blocks other suites' writers. Drive the handoff on
+        // dedicated threads so releasing it never requires a free executor worker.
+        Thread {
+          secondTransactionCallStarted.signal()
+          withGraphTransaction {
+            secondTarget.wrappedValue = 1
+          }
+          secondTransactionFinished.open()
+        }.start()
 
-        // Keep the first transaction active until the competing transaction is
-        // deterministically queued behind it.
-        releaseFirstTransaction.wait(
-          until: Date().addingTimeInterval(5)
+        let deadline = Date().addingTimeInterval(5)
+        let started = secondTransactionCallStarted.wait(until: deadline)
+        didStartSecondTransaction.update { $0 = started }
+#if DEBUG
+        let queued = GraphTransactionCoordinator.shared.__testing__waitForTransactionToBlock(
+          until: deadline
         )
+        didObserveQueuedTransaction.update { $0 = queued }
+#endif
         firstTarget.wrappedValue = 1
       }
 
@@ -2077,33 +2112,11 @@ struct GraphTransactionTests {
       sourceWriterFinished.signal()
     }.start()
 
-    #expect(await firstTransactionStarted.wait(for: .seconds(5)))
-
-    Thread {
-      secondTransactionCallStarted.signal()
-      withGraphTransaction {
-        secondTarget.wrappedValue = 1
-      }
-      secondTransactionFinished.open()
-    }.start()
-
-    #expect(await secondTransactionCallStarted.wait(for: .seconds(5)))
+    #expect(await sourceWriterFinished.wait(for: .seconds(15)))
+    #expect(didStartSecondTransaction.value)
 #if DEBUG
-    let transactionWaitFinished = TestSignal()
-    let didObserveQueuedTransaction = LockedBox(false)
-    Thread {
-      let didBlock = GraphTransactionCoordinator.shared.__testing__waitForTransactionToBlock(
-        until: Date().addingTimeInterval(1)
-      )
-      didObserveQueuedTransaction.update { $0 = didBlock }
-      transactionWaitFinished.signal()
-    }.start()
-    #expect(await transactionWaitFinished.wait(for: .seconds(5)))
     #expect(didObserveQueuedTransaction.value)
 #endif
-    releaseFirstTransaction.open()
-
-    #expect(await sourceWriterFinished.wait(for: .seconds(5)))
     #expect(callbackObservedSecondCompletion.value)
     #expect(firstTarget.wrappedValue == 1)
     #expect(secondTarget.wrappedValue == 1)

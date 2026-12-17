@@ -181,11 +181,12 @@ struct GraphStoredDidSetTests {
   }
 
   @Test func didSet_runs_with_graphUserDefault() {
-    let key = "GraphStoredDidSetTests.username"
-    UserDefaults.standard.removeObject(forKey: key)
-
+    // Keep first access to this preferences domain local to this test. Concurrent
+    // first reads of UserDefaults.standard can miss a write on swift-corelibs-foundation.
     final class Settings {
-      @GraphUserDefault("GraphStoredDidSetTests.username")
+      static let suiteName = "GraphStoredDidSetTests." + UUID().uuidString
+
+      @GraphUserDefault("username", suiteName: Settings.suiteName)
       var username: String = "anonymous" {
         didSet {
           history.append((oldValue, username))
@@ -195,6 +196,9 @@ struct GraphStoredDidSetTests {
       var history: [(String, String)] = []
     }
 
+    let defaults = UserDefaults(suiteName: Settings.suiteName)!
+    defaults.removeObject(forKey: "username")
+    defer { defaults.removeObject(forKey: "username") }
     let settings = Settings()
 
     settings.username = "blob"
@@ -202,8 +206,6 @@ struct GraphStoredDidSetTests {
     #expect(settings.history.count == 1)
     #expect(settings.history[0].0 == "anonymous")
     #expect(settings.history[0].1 == "blob")
-
-    UserDefaults.standard.removeObject(forKey: key)
   }
 
   @Test func willSet_runs_before_assignment_with_new_value() {
@@ -279,11 +281,12 @@ struct GraphStoredDidSetTests {
   }
 
   @Test func willSet_runs_with_graphUserDefault() {
-    let key = "GraphStoredWillSetTests.username"
-    UserDefaults.standard.removeObject(forKey: key)
-
+    // Keep first access to this preferences domain local to this test. Concurrent
+    // first reads of UserDefaults.standard can miss a write on swift-corelibs-foundation.
     final class Settings {
-      @GraphUserDefault("GraphStoredWillSetTests.username")
+      static let suiteName = "GraphStoredWillSetTests." + UUID().uuidString
+
+      @GraphUserDefault("username", suiteName: Settings.suiteName)
       var username: String = "anonymous" {
         willSet {
           history.append((username, newValue))
@@ -293,6 +296,9 @@ struct GraphStoredDidSetTests {
       var history: [(String, String)] = []
     }
 
+    let defaults = UserDefaults(suiteName: Settings.suiteName)!
+    defaults.removeObject(forKey: "username")
+    defer { defaults.removeObject(forKey: "username") }
     let settings = Settings()
 
     settings.username = "blob"
@@ -300,7 +306,5 @@ struct GraphStoredDidSetTests {
     #expect(settings.history.count == 1)
     #expect(settings.history[0].0 == "anonymous")
     #expect(settings.history[0].1 == "blob")
-
-    UserDefaults.standard.removeObject(forKey: key)
   }
 }
