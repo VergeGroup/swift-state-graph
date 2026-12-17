@@ -74,19 +74,39 @@ public struct GraphComputedMacro: PeerMacro, BodyMacro {
     }
 
     let staticModifier = if variable.isStatic { "static " } else { "" }
-    return [
-      """
-      @GraphIgnored
-      private \(raw: staticModifier)let _\(raw: name): GraphComputedGlobalBacking<\(type)> = .init {
-        _compute_\(raw: name)()
-      }
-      """,
-      """
-      @GraphIgnored
-      \(raw: isolation)\(raw: staticModifier)\(projection) {
+    let backing: DeclSyntax
+    let lookup: ExprSyntax
+    if variable.isStatic && needsReceiverCache(enclosingType) {
+      backing = """
+        @GraphIgnored
+        private static let _\(raw: name) = GraphComputedStaticBacking<\(type)>()
+        """
+      lookup = """
+        _\(raw: name).node(for: self) { receiver in
+          Computed<\(type)>(name: "\(raw: name)") { _ in
+            receiver._compute_\(raw: name)()
+          }
+        }
+        """
+    } else {
+      backing = """
+        @GraphIgnored
+        private \(raw: staticModifier)let _\(raw: name): GraphComputedGlobalBacking<\(type)> = .init {
+          _compute_\(raw: name)()
+        }
+        """
+      lookup = """
         _\(raw: name).node { rule in
           Computed<\(type)>(name: "\(raw: name)", rule: rule)
         }
+        """
+    }
+    return [
+      backing,
+      """
+      @GraphIgnored
+      \(raw: isolation)\(raw: staticModifier)\(projection) {
+        \(lookup)
       }
       """,
       """
@@ -96,6 +116,15 @@ public struct GraphComputedMacro: PeerMacro, BodyMacro {
       }
       """,
     ]
+  }
+
+  private static func needsReceiverCache(_ enclosingType: Syntax?) -> Bool {
+    if let owner = enclosingType?.as(ClassDeclSyntax.self) {
+      return !owner.modifiers.contains { $0.name.tokenKind == .keyword(.final) }
+    }
+    // An extension does not reveal whether its extended type is an inheritable
+    // class. A single receiver still uses only the first slot.
+    return enclosingType?.is(ExtensionDeclSyntax.self) == true
   }
 
   public static func expansion(

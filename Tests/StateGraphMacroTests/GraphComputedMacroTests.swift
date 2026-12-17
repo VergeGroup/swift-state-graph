@@ -121,10 +121,51 @@ final class GraphComputedMacroTests: XCTestCase {
     )
   }
 
-  func test_static_computed_body_property() {
+  func test_static_properties_with_one_receiver_keep_the_single_node_cache() {
+    for owner in ["enum Model", "struct Model", "final class Model"] {
+      assertMacroExpansion(
+        """
+        \(owner) {
+          @GraphComputed
+          static var doubled: Int {
+            count * 2
+          }
+        }
+        """,
+        expandedSource: """
+        \(owner) {
+          static var doubled: Int {
+            return $doubled.wrappedValue
+          }
+
+          @GraphIgnored
+          private static let _doubled: GraphComputedGlobalBacking<Int> = .init {
+            _compute_doubled()
+          }
+
+          @GraphIgnored
+          static var $doubled: Computed<Int> {
+            _doubled.node { rule in
+              Computed<Int>(name: "doubled", rule: rule)
+            }
+          }
+
+          @GraphIgnored
+          private nonisolated static func _compute_doubled() -> Int {
+            count * 2
+          }
+        }
+        """,
+        macros: macros,
+        indentationWidth: .spaces(2)
+      )
+    }
+  }
+
+  func test_inherited_static_computation_uses_the_calling_type() {
     assertMacroExpansion(
       """
-      enum Model {
+      class Model {
         @GraphComputed
         static var doubled: Int {
           count * 2
@@ -132,20 +173,20 @@ final class GraphComputedMacroTests: XCTestCase {
       }
       """,
       expandedSource: """
-      enum Model {
+      class Model {
         static var doubled: Int {
           return $doubled.wrappedValue
         }
 
         @GraphIgnored
-        private static let _doubled: GraphComputedGlobalBacking<Int> = .init {
-          _compute_doubled()
-        }
+        private static let _doubled = GraphComputedStaticBacking<Int>()
 
         @GraphIgnored
         static var $doubled: Computed<Int> {
-          _doubled.node { rule in
-            Computed<Int>(name: "doubled", rule: rule)
+          _doubled.node(for: self) { receiver in
+            Computed<Int>(name: "doubled") { _ in
+              receiver._compute_doubled()
+            }
           }
         }
 
