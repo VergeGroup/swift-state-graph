@@ -46,7 +46,7 @@ struct AllocatedLockTests {
 
     for _ in 0..<workerCount {
       workers.enter()
-      DispatchQueue.global().async {
+      Thread {
         let copy = lock
         defer { workers.leave() }
 
@@ -55,18 +55,16 @@ struct AllocatedLockTests {
           state.count += 1
           copy.unlock()
         }
-      }
+      }.start()
     }
 
-    // A broken raw lock must fail with a timeout rather than hang the test task.
+    // Observe completion directly. Under load, a queued notification can run
+    // after its timeout even when every worker has already finished.
     let finished = await withCheckedContinuation { continuation in
-      let completion = AllocatedLockTestCompletion(continuation)
-      workers.notify(queue: .global()) {
-        completion.resume(returning: true)
-      }
-      DispatchQueue.global().asyncAfter(deadline: .now() + .seconds(5)) {
-        completion.resume(returning: false)
-      }
+      Thread {
+        let result = workers.wait(timeout: .now() + .seconds(5))
+        continuation.resume(returning: result == .success)
+      }.start()
     }
     #expect(finished)
     guard finished else { return }
@@ -278,27 +276,6 @@ private final class AllocatedLockTestDeinitResource: Sendable {
 /// State owned by the raw-API test; every access uses its external shared lock.
 private final class AllocatedLockTestRawState: @unchecked Sendable {
   var count = 0
-}
-
-/// Resolves the completion/timeout race once without blocking the test's executor.
-///
-/// NSLock keeps this test fixture independent of the primitive being verified.
-private final class AllocatedLockTestCompletion: @unchecked Sendable {
-  private let lock = NSLock()
-  private var continuation: CheckedContinuation<Bool, Never>?
-
-  init(_ continuation: CheckedContinuation<Bool, Never>) {
-    self.continuation = continuation
-  }
-
-  func resume(returning result: Bool) {
-    lock.lock()
-    let continuation = self.continuation
-    self.continuation = nil
-    lock.unlock()
-
-    continuation?.resume(returning: result)
-  }
 }
 
 /// Deliberately lacks Sendable conformance so tests exercise the unchecked state contract.

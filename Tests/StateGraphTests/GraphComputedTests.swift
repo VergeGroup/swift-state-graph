@@ -8,6 +8,7 @@ struct GraphComputedTests {
   @Test
   func unchangedParitySkipsDownstreamEvaluation() {
     let model = ParityModel()
+    StaticParity.evaluations.withLock { $0 = 0 }
     for (count, expected, evaluations) in [(0, "even", 1), (2, "even", 1), (3, "odd", 2)] {
       model.count = count
       StaticParity.count = count
