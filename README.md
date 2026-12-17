@@ -421,6 +421,10 @@ For x86_64 emulators, use `x86_64-unknown-linux-android23` instead.
 SwiftPM builds the macro plugin on the host and produces `libStateGraph.so`
 for Android. Apps must also bundle the required Swift runtime libraries.
 
+The [Android Compose example](Examples/AndroidCompose) generates Kotlin
+`MutableState` and `State` properties from a Swift model and bundles the
+native libraries in a runnable APK.
+
 ### Checking the core library on Windows 11 x64
 
 Install [Swift for Windows](https://www.swift.org/install/windows/) with the
