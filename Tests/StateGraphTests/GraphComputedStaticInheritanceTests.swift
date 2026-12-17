@@ -21,6 +21,7 @@ struct GraphComputedStaticInheritanceTests {
     #expect(child !== base)
     #expect(child.wrappedValue == 6)
     #expect(base.wrappedValue == 2)
+    defer { Child.childCount = 3 }
     Child.childCount = 4
     #expect(Child.doubled == 8)
     #expect(Base.doubled == 2)
