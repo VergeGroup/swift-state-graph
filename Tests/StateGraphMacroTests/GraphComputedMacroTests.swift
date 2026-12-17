@@ -27,13 +27,15 @@ final class GraphComputedMacroTests: XCTestCase {
         }
 
         @GraphIgnored
-        private let _doubled: GraphComputedBacking<Model, Int> = .init(name: "doubled", ownerType: Model.self) { owner in
+        private let _doubled: GraphComputedBacking<Model, Int> = .init { owner in
           owner._compute_doubled()
         }
 
         @GraphIgnored
         public var $doubled: Computed<Int> {
-          _doubled.node(owner: self)
+          _doubled.node(owner: self) { rule in
+            Computed<Int>(name: "doubled", rule: rule)
+          }
         }
 
         @GraphIgnored
@@ -66,13 +68,15 @@ final class GraphComputedMacroTests: XCTestCase {
         }
 
         @GraphIgnored
-        private let _doubled: GraphComputedBacking<Model, Int> = .init(name: "doubled", ownerType: Model.self) { owner in
+        private let _doubled: GraphComputedBacking<Model, Int> = .init { owner in
           owner._compute_doubled()
         }
 
         @GraphIgnored
         var $doubled: Computed<Int> {
-          _doubled.node(owner: self)
+          _doubled.node(owner: self) { rule in
+            Computed<Int>(name: "doubled", rule: rule)
+          }
         }
 
         @GraphIgnored
@@ -100,13 +104,15 @@ final class GraphComputedMacroTests: XCTestCase {
       }
 
       @GraphIgnored
-      private let _doubled: GraphComputedGlobalBacking<Int> = .init(name: "doubled") {
+      private let _doubled: GraphComputedGlobalBacking<Int> = .init {
         _compute_doubled()
       }
 
       @GraphIgnored
       var $doubled: Computed<Int> {
-        _doubled.node()
+        _doubled.node { rule in
+          Computed<Int>(name: "doubled", rule: rule)
+        }
       }
 
       @GraphIgnored
@@ -136,13 +142,15 @@ final class GraphComputedMacroTests: XCTestCase {
         }
 
         @GraphIgnored
-        private static let _doubled: GraphComputedGlobalBacking<Int> = .init(name: "doubled") {
+        private static let _doubled: GraphComputedGlobalBacking<Int> = .init {
           _compute_doubled()
         }
 
         @GraphIgnored
         static var $doubled: Computed<Int> {
-          _doubled.node()
+          _doubled.node { rule in
+            Computed<Int>(name: "doubled", rule: rule)
+          }
         }
 
         @GraphIgnored

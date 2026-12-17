@@ -42,6 +42,8 @@ public struct GraphComputedMacro: PeerMacro, BodyMacro {
       .inheritAccessControl(with: variable)
       .trimmed
 
+    // Construct Computed in the expansion, where Swift can select its Equatable
+    // initializer. The generic backing only invokes this factory on a cache miss.
     if !variable.isStatic, let enclosingType {
       guard let owner = enclosingType.as(ClassDeclSyntax.self) else {
         throw Error.requiresClassOwner
@@ -50,14 +52,16 @@ public struct GraphComputedMacro: PeerMacro, BodyMacro {
       return [
         """
         @GraphIgnored
-        private let _\(raw: name): GraphComputedBacking<\(ownerType), \(type)> = .init(name: "\(raw: name)", ownerType: \(ownerType).self) { owner in
+        private let _\(raw: name): GraphComputedBacking<\(ownerType), \(type)> = .init { owner in
           owner._compute_\(raw: name)()
         }
         """,
         """
         @GraphIgnored
         \(raw: isolation)\(projection) {
-          _\(raw: name).node(owner: self)
+          _\(raw: name).node(owner: self) { rule in
+            Computed<\(type)>(name: "\(raw: name)", rule: rule)
+          }
         }
         """,
         """
@@ -73,14 +77,16 @@ public struct GraphComputedMacro: PeerMacro, BodyMacro {
     return [
       """
       @GraphIgnored
-      private \(raw: staticModifier)let _\(raw: name): GraphComputedGlobalBacking<\(type)> = .init(name: "\(raw: name)") {
+      private \(raw: staticModifier)let _\(raw: name): GraphComputedGlobalBacking<\(type)> = .init {
         _compute_\(raw: name)()
       }
       """,
       """
       @GraphIgnored
       \(raw: isolation)\(raw: staticModifier)\(projection) {
-        _\(raw: name).node()
+        _\(raw: name).node { rule in
+          Computed<\(type)>(name: "\(raw: name)", rule: rule)
+        }
       }
       """,
       """

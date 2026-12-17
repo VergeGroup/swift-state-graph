@@ -7,21 +7,20 @@ public struct GraphComputedBacking<
   Value: SendableMetatype
 >: ~Copyable, @unchecked Sendable {
 
-  private let name: StaticString
   private let rule: @Sendable (Owner) -> Value
   private let cachedNode: AllocatedLock<Computed<Value>?>
 
   public init(
-    name: StaticString,
-    ownerType: Owner.Type,
     rule: @escaping @Sendable (Owner) -> Value
   ) {
-    self.name = name
     self.rule = rule
     self.cachedNode = .init(uncheckedState: nil)
   }
 
-  public func node(owner: Owner) -> Computed<Value> {
+  public func node(
+    owner: Owner,
+    makeNode: (@escaping @Sendable (inout Computed<Value>.Context) -> Value) -> Computed<Value>
+  ) -> Computed<Value> {
     cachedNode.withLockUnchecked { cachedNode in
       if let cachedNode {
         return cachedNode
@@ -29,7 +28,7 @@ public struct GraphComputedBacking<
 
       let owner = GraphComputedWeakOwner(owner)
       let rule = self.rule
-      let node = Computed<Value>(name: name) { _ in
+      let node = makeNode { _ in
         guard let owner = owner.value else {
           fatalError("GraphComputed owner was released before its computed node")
         }
@@ -57,27 +56,26 @@ private struct GraphComputedWeakOwner<Owner: AnyObject>: ~Copyable, @unchecked S
 /// computed properties with `@GraphComputed` instead of using this type directly.
 public struct GraphComputedGlobalBacking<Value: SendableMetatype>: ~Copyable, @unchecked Sendable {
 
-  private let name: StaticString
   private let rule: @Sendable () -> Value
   private let cachedNode: AllocatedLock<Computed<Value>?>
 
   public init(
-    name: StaticString,
     rule: @escaping @Sendable () -> Value
   ) {
-    self.name = name
     self.rule = rule
     self.cachedNode = .init(uncheckedState: nil)
   }
 
-  public func node() -> Computed<Value> {
+  public func node(
+    makeNode: (@escaping @Sendable (inout Computed<Value>.Context) -> Value) -> Computed<Value>
+  ) -> Computed<Value> {
     cachedNode.withLockUnchecked { cachedNode in
       if let cachedNode {
         return cachedNode
       }
 
       let rule = self.rule
-      let node = Computed<Value>(name: name) { _ in
+      let node = makeNode { _ in
         rule()
       }
       cachedNode = node

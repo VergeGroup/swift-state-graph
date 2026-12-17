@@ -6,6 +6,19 @@ import StateGraph
 struct GraphComputedTests {
 
   @Test
+  func unchangedParitySkipsDownstreamEvaluation() {
+    let model = ParityModel()
+    for (count, expected, evaluations) in [(0, "even", 1), (2, "even", 1), (3, "odd", 2)] {
+      model.count = count
+      StaticParity.count = count
+      #expect(model.label == expected)
+      #expect(model.evaluations == evaluations)
+      #expect(StaticParity.label == expected)
+      #expect(StaticParity.evaluations.withLock { $0 } == evaluations)
+    }
+  }
+
+  @Test
   func contextResolvesToTheOriginalProperty() {
     let model = ContextModel()
     #expect(model.doubled == 4)
@@ -160,6 +173,26 @@ nonisolated private var nonisolatedTopLevelComputedBodyDoubled: Int {
 
 private var nonisolatedTopLevelComputedBodyDoubledComputeCount: Int {
   nonisolatedTopLevelComputedBodyComputeCount.withLock { $0 }
+}
+
+private final class ParityModel {
+  @GraphStored var count = 0
+  var evaluations = 0
+  @GraphComputed var isEven: Bool { count.isMultiple(of: 2) }
+  @GraphComputed var label: String {
+    evaluations += 1
+    return isEven ? "even" : "odd"
+  }
+}
+
+private enum StaticParity {
+  @GraphStored static var count = 0
+  static let evaluations = AllocatedLock(initialState: 0)
+  @GraphComputed static var isEven: Bool { count.isMultiple(of: 2) }
+  @GraphComputed static var label: String {
+    evaluations.withLock { $0 += 1 }
+    return isEven ? "even" : "odd"
+  }
 }
 
 private final class ContextModel {
