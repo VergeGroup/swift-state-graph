@@ -76,9 +76,6 @@ public struct _GraphStoredInitMarker: Hashable, Sendable {
   public init() {}
 }
 
-@available(*, deprecated, renamed: "_GraphStoredInitMarker")
-public typealias GraphStoredInitMarker = _GraphStoredInitMarker
-
 #if canImport(os.lock)
 @_exported import os.lock
 #endif

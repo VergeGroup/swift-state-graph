@@ -140,14 +140,3 @@ public struct _GraphComputedStaticBacking<Value: SendableMetatype>: ~Copyable, S
     }
   }
 }
-
-// Keep source compatibility for clients referencing the original macro helpers.
-@available(*, deprecated, renamed: "_GraphComputedBacking")
-public typealias GraphComputedBacking<Owner: AnyObject, Value: SendableMetatype> =
-  _GraphComputedBacking<Owner, Value>
-
-@available(*, deprecated, renamed: "_GraphComputedGlobalBacking")
-public typealias GraphComputedGlobalBacking<Value: SendableMetatype> = _GraphComputedGlobalBacking<Value>
-
-@available(*, deprecated, renamed: "_GraphComputedStaticBacking")
-public typealias GraphComputedStaticBacking<Value: SendableMetatype> = _GraphComputedStaticBacking<Value>
