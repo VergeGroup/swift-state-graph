@@ -35,24 +35,26 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: swift-actions/setup-swift@364295d9c23900ce04d4e5cc708387921b4e50f9 # v3
-        with:
-          swift-version: "6.4.2"
       - name: Set up the Swift SDK for Android
         run: |
           swift --version
+          # Cross-compilation requires an exact match with the runner's Swift release.
+          version=$(swift --version | awk '/Swift version / {print $(NF-1)}')
+          checksum=$(curl -fsSL --retry 3 https://www.swift.org/api/v1/install/releases.json |
+            jq -er --arg version "$version" '.[] | select(.name == $version) | .platforms[] | select(.platform == "android-sdk") | .checksum')
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
           echo "ANDROID_NDK_HOME=$ANDROID_NDK_HOME" >> "$GITHUB_ENV"
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION"
-          sdk=swift-6.4.2-RELEASE_android.artifactbundle
+          sdk=swift-$version-RELEASE_android.artifactbundle
+          echo "SWIFT_ANDROID_SDK=${sdk%.artifactbundle}" >> "$GITHUB_ENV"
           curl -fSL --retry 3 -o "$RUNNER_TEMP/sdk.tar.gz" \
-            "https://download.swift.org/swift-6.4.2-release/android-sdk/swift-6.4.2-RELEASE/$sdk.tar.gz"
-          echo "4d6ad63ea74becd58e123ff58b1b48c3be5ec0db0dff0ea5abe37ac007dd3233  $RUNNER_TEMP/sdk.tar.gz" | sha256sum -c -
+            "https://download.swift.org/swift-$version-release/android-sdk/swift-$version-RELEASE/$sdk.tar.gz"
+          echo "$checksum  $RUNNER_TEMP/sdk.tar.gz" | sha256sum -c -
           mkdir -p "$SWIFT_SDKS_PATH"
           tar -xzf "$RUNNER_TEMP/sdk.tar.gz" -C "$SWIFT_SDKS_PATH"
           bash "$SWIFT_SDKS_PATH/$sdk/swift-android/scripts/setup-android-sdk.sh"
       - name: Enable hardware acceleration
-        run: sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+        run: sudo chown "$(id -u)" /dev/kvm
       - name: Run StateGraphTests on Android 15
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:

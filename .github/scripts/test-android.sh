@@ -8,7 +8,7 @@ case "$(adb shell getprop ro.product.cpu.abi | tr -d '\r')" in
   *) echo "Expected an x86_64 or arm64-v8a emulator" >&2; exit 1 ;;
 esac
 
-sdk=swift-6.4.2-RELEASE_android
+sdk=${SWIFT_ANDROID_SDK:?}
 sdk_root="${SWIFT_SDKS_PATH:?}/$sdk.artifactbundle/swift-android"
 runtime="$sdk_root/swift-resources/usr/lib/swift-$arch/android"
 ndk="${ANDROID_NDK_HOME:?}/toolchains/llvm/prebuilt"
