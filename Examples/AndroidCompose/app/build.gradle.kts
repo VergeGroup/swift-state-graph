@@ -1,26 +1,12 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("org.vergegroup.stategraph")
 }
 
-val abis = providers.gradleProperty("abi").orElse("arm64-v8a,x86_64").get().split(",")
-val generated = layout.buildDirectory.dir("generated/stategraph")
-
-val buildSwift by tasks.registering(Exec::class) {
-    inputs.files(rootProject.files("Package.swift", "Package.resolved", "build-swift.sh", "../../Package.swift"))
-    inputs.files(rootProject.fileTree("Sources") {
-        include("**/*.swift")
-        exclude("**/*.generated.swift")
-    })
-    inputs.files(rootProject.fileTree("../../Sources") { include("**/*.swift") })
-    inputs.property("abis", abis)
-    listOf("ANDROID_NDK_HOME", "SWIFT_SDKS_PATH", "SWIFT_ANDROID_SDK", "SWIFT_BIN").forEach {
-        inputs.property(it, providers.environmentVariable(it).orElse(""))
-    }
-    outputs.dir(generated)
-    outputs.file(rootProject.file("Sources/ComposeBridge/Bindings.generated.swift"))
-    workingDir(rootDir)
-    commandLine("bash", "build-swift.sh", generated.get().asFile, *abis.toTypedArray())
+stateGraph {
+    model.set(rootProject.file("Sources/ComposeBridge/ReadingLight.swift"))
+    libraryName.set("ComposeBridge")
 }
 
 android {
@@ -34,17 +20,14 @@ android {
         versionCode = 1
         versionName = "1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        ndk { abiFilters += abis }
+        providers.gradleProperty("abi").orNull?.let { ndk.abiFilters += it.split(",") }
     }
 
     buildFeatures { compose = true }
-    sourceSets.getByName("main").jniLibs.directories.add(generated.get().dir("jniLibs").asFile.path)
-    sourceSets.getByName("main").kotlin.directories.add(generated.get().dir("kotlin").asFile.path)
 }
 
-tasks.named("preBuild") { dependsOn(buildSwift) }
-
 dependencies {
+    implementation("org.vergegroup.stategraph:stategraph-compose")
     val compose = platform("androidx.compose:compose-bom:2025.09.01")
     implementation(compose)
     implementation("androidx.activity:activity-compose:1.11.0")

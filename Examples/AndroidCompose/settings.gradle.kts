@@ -14,3 +14,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "StateGraphCompose"
 include(":app")
+includeBuild("../../Android") { name = "stategraph-android" }

@@ -1,3 +1,2 @@
 /gradlew text eol=lf
 /gradlew.bat text eol=crlf
-/build-swift.sh text eol=lf

@@ -9,24 +9,19 @@ let package = Package(
   ],
   dependencies: [
     .package(name: "StateGraph", path: "../.."),
-    .package(url: "https://github.com/swiftlang/swift-java-jni-core.git", exact: "0.5.1"),
-    .package(url: "https://github.com/swiftlang/swift-syntax.git", from: "604.0.0"),
+    .package(name: "StateGraphAndroid", path: "../../Android"),
   ],
   targets: [
-    .executableTarget(
-      name: "GenerateBindings",
-      dependencies: [
-        .product(name: "SwiftParser", package: "swift-syntax"),
-        .product(name: "SwiftSyntax", package: "swift-syntax"),
-      ]
-    ),
-    .testTarget(name: "ComposeBridgeTests", dependencies: ["ComposeBridge"]),
     .target(
       name: "ComposeBridge",
       dependencies: [
         .product(name: "StateGraph", package: "StateGraph"),
-        .product(name: "SwiftJavaJNICore", package: "swift-java-jni-core"),
+        .product(name: "StateGraphAndroid", package: "StateGraphAndroid"),
       ]
+    ),
+    .testTarget(
+      name: "ComposeBridgeTests",
+      dependencies: ["ComposeBridge", .product(name: "StateGraphAndroid", package: "StateGraphAndroid")]
     ),
   ]
 )

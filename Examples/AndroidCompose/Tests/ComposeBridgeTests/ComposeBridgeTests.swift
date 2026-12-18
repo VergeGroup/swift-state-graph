@@ -1,5 +1,6 @@
 import Testing
-@testable import ComposeBridge
+import ComposeBridge
+@_spi(Generated) import StateGraphAndroid
 
 @Suite
 struct ComposeBridgeTests {
@@ -7,7 +8,7 @@ struct ComposeBridgeTests {
 
   @Test
   func closeReleasesTheSwiftModelAndSubscriptionDuringAFade() async throws {
-    typealias Binding = ComposeBinding<ReadingLight, String>
+    typealias Binding = AndroidBinding<ReadingLight, String>
     weak var model: ReadingLight?
     weak var handler: Listener?
     let handle: Int64
@@ -23,8 +24,8 @@ struct ComposeBridgeTests {
 
     #expect(handler != nil)
     #expect(model != nil)
-    Binding.instance(handle).model.toggleFade()
-    #expect(Binding.instance(handle).snapshot.wrappedValue.hasPrefix("Fading"))
+    Binding.model(for: handle).toggleFade()
+    #expect(Binding.model(for: handle).status.hasPrefix("Fading"))
     Binding.close(handle)
 
     // An already admitted tracking pass can finish after cancellation.

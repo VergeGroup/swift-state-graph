@@ -1,8 +1,8 @@
 import StateGraph
 import SwiftJavaJNICore
 
-@_cdecl("JNI_OnLoad")
-public func load(_ vm: JavaVMPointer, _ reserved: UnsafeMutableRawPointer?) -> jint {
+@_spi(Generated) @_cdecl("JNI_OnLoad")
+public func stateGraphOnLoad(_ vm: JavaVMPointer, _ reserved: UnsafeMutableRawPointer?) -> jint {
   JavaVirtualMachine.setSharedJVM(JavaVirtualMachine(adoptingJVM: vm))
   return JNI_VERSION_1_6
 }
@@ -42,14 +42,16 @@ private final class Invalidation: @unchecked Sendable {
   }
 }
 
-/// Kotlin owns one retained binding. Handle access and disposal are confined to
-/// Android's main thread. A pending graph callback never dereferences the handle.
-final class ComposeBinding<Model: Sendable, Values: Sendable> {
+/// Entry points for generated Swift code. Kotlin owns one retained binding.
+/// Access and disposal happen on Android's main thread. A pending graph
+/// callback never dereferences the handle.
+@_spi(Generated)
+public final class AndroidBinding<Model: Sendable, Values: Sendable> {
   let model: Model
   let snapshot: Computed<Values>
   private let subscription: AnyCancellable
 
-  init(
+  public init(
     _ model: Model,
     project: @escaping @Sendable (Model) -> Values,
     onChange: @escaping @Sendable () -> Void
@@ -69,43 +71,63 @@ final class ComposeBinding<Model: Sendable, Values: Sendable> {
     }
   }
 
-  static func open(
+  public static func open(
     _ env: JNIEnvironment, _ listener: jobject, _ model: Model,
     project: @escaping @Sendable (Model) -> Values
   ) -> jlong {
     guard let invalidation = Invalidation(env, listener) else { return 0 }
-    return ComposeBinding(model, project: project, onChange: invalidation.post).retainedHandle()
+    return AndroidBinding(model, project: project, onChange: invalidation.post).retainedHandle()
   }
 
-  func retainedHandle() -> jlong {
+  public func retainedHandle() -> jlong {
     jlong(Int(bitPattern: Unmanaged.passRetained(self).toOpaque()))
   }
 
-  static func instance(_ handle: jlong) -> ComposeBinding {
-    reference(handle).takeUnretainedValue()
+  public static func model(for handle: jlong) -> Model {
+    reference(handle).takeUnretainedValue().model
   }
 
-  static func close(_ handle: jlong) {
+  public static func read(
+    _ handle: jlong, in env: JNIEnvironment, className: String, constructor: String,
+    arguments: (Values) -> [jvalue]
+  ) -> jobject? {
+    guard let type = env.interface.FindClass(env, className),
+          let initID = env.interface.GetMethodID(env, type, "<init>", constructor)
+    else { return nil }
+    let values = reference(handle).takeUnretainedValue().snapshot.wrappedValue
+    let args = arguments(values)
+    guard env.interface.ExceptionCheck(env) == 0 else { return nil }
+    return env.interface.NewObjectA(env, type, initID, args)
+  }
+
+  public static func close(_ handle: jlong) {
     let binding = reference(handle).takeRetainedValue()
     binding.subscription.cancel()
   }
 
-  private static func reference(_ handle: jlong) -> Unmanaged<ComposeBinding> {
+  private static func reference(_ handle: jlong) -> Unmanaged<AndroidBinding> {
     Unmanaged.fromOpaque(UnsafeRawPointer(bitPattern: Int(handle))!)
   }
 }
 
-func argument<T: JavaValue>(_ value: T, in env: JNIEnvironment) -> jvalue {
-  var result = jvalue()
-  result[keyPath: T.jvalueKeyPath] = value.getJNIValue(in: env)
-  return result
-}
+/// Keep JNI types and conversions in the Android package. Models only import StateGraph.
+@_spi(Generated)
+public enum AndroidJNI {
+  public typealias Environment = JNIEnvironment
+  public typealias Object = jobject
 
-// JNI's modified UTF-8 encodes supplementary characters as surrogate pairs.
-// Reading UTF-16 directly preserves emoji and embedded NULs in Kotlin edits.
-func swiftString(_ value: jstring, in env: JNIEnvironment) -> String? {
-  let count = Int(env.interface.GetStringLength(env, value))
-  guard let chars = env.interface.GetStringChars(env, value, nil) else { return nil }
-  defer { env.interface.ReleaseStringChars(env, value, chars) }
-  return String(decoding: UnsafeBufferPointer(start: chars, count: count), as: UTF16.self)
+  public static func argument<T: JavaValue>(_ value: T, in env: JNIEnvironment) -> jvalue {
+    var result = jvalue()
+    result[keyPath: T.jvalueKeyPath] = value.getJNIValue(in: env)
+    return result
+  }
+
+  // JNI's modified UTF-8 encodes supplementary characters as surrogate pairs.
+  // Reading UTF-16 directly preserves emoji and embedded NULs in Kotlin edits.
+  public static func string(_ value: jstring, in env: JNIEnvironment) -> String? {
+    let count = Int(env.interface.GetStringLength(env, value))
+    guard let chars = env.interface.GetStringChars(env, value, nil) else { return nil }
+    defer { env.interface.ReleaseStringChars(env, value, chars) }
+    return String(decoding: UnsafeBufferPointer(start: chars, count: count), as: UTF16.self)
+  }
 }
