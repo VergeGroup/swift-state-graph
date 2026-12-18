@@ -1,0 +1,8 @@
+.gradle/
+.idea/
+.kotlin/
+.build/
+.swiftpm/
+build/
+local.properties
+Sources/ComposeBridge/Bindings.generated.swift
