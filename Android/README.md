@@ -73,6 +73,8 @@ includeBuild("../swift-state-graph/Android") { name = "stategraph-android" }
 
 In the Compose application module, apply the plugin after the Android
 application plugin. Keep the app's existing Compose compiler and UI setup.
+The plugin automatically adds `stategraph-compose` from the same included
+build to the app's `implementation` dependencies.
 
 ```kotlin
 plugins {
@@ -84,10 +86,6 @@ plugins {
 stateGraph {
     model.set(rootProject.file("Sources/CounterNative/Counter.swift"))
     libraryName.set("CounterNative")
-}
-
-dependencies {
-    implementation("org.vergegroup.stategraph:stategraph-compose")
 }
 ```
 

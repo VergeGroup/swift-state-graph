@@ -27,7 +27,6 @@ android {
 }
 
 dependencies {
-    implementation("org.vergegroup.stategraph:stategraph-compose")
     val compose = platform("androidx.compose:compose-bom:2025.09.01")
     implementation(compose)
     implementation("androidx.activity:activity-compose:1.11.0")

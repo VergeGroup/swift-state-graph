@@ -27,6 +27,9 @@ class StateGraphPlugin : Plugin<Project> {
         val generated = layout.buildDirectory.dir("generated/stategraph")
         val components = extensions.getByType<ApplicationAndroidComponentsExtension>()
 
+        // The included build supplies the runtime used by the generated Kotlin code.
+        dependencies.add("implementation", "org.vergegroup.stategraph:stategraph-compose")
+
         components.finalizeDsl { android: ApplicationExtension ->
             val namespace = requireNotNull(android.namespace) { "StateGraph requires an Android namespace" }
             val abis = android.defaultConfig.ndk.abiFilters

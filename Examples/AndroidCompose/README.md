@@ -64,8 +64,9 @@ swift test --package-path ../../Android
 ## Change the model
 
 Edit the Swift properties and rebuild the app. The [app's Gradle configuration](app/build.gradle.kts)
-selects the model source and Swift product. The plugin generates the JNI entry
-points in `Sources/ComposeBridge/Bindings.generated.swift` and the Kotlin class in
+selects the model source and Swift product. The plugin adds `stategraph-compose`
+automatically and generates the JNI entry points in
+`Sources/ComposeBridge/Bindings.generated.swift` and the Kotlin class in
 `app/build/generated/stategraph/kotlin/Bindings.kt`. Both files are ignored by Git.
 
 `rememberReadingLight()` owns the model for the lifetime of the composition.
