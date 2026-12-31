@@ -71,11 +71,7 @@ public actor NodeStore {
 
 }
 
-private struct WeakNode: Equatable, Sendable {
-
-  static func == (lhs: WeakNode, rhs: WeakNode) -> Bool {
-    return lhs.value === rhs.value
-  }
+private struct WeakNode: Sendable {
 
   weak var value: (any TypeErasedNode)?
 
