@@ -1,5 +1,3 @@
-import Observation
-
 /// Tracks access to the properties of StoredNode or Computed.
 /// Similarly to Observation.withObservationTracking, didChange runs one time after property changes applied.
 /// Callback delivery is enqueued asynchronously. An actor-isolated callback returns to that actor;
@@ -11,26 +9,14 @@ func withStateGraphTracking<R>(
   didChange: @escaping () -> Void,
   isolation: isolated (any Actor)? = #isolation
 ) -> R {
-  #if false  // #available(macOS 14.0, iOS 17.0, watchOS 10.0, tvOS 17.0, *)
-    return withObservationTracking(
-      apply,
-      onChange: {
-        Task {
-          await didChange()
-        }
-      }
-    )
-  #else
-    /// Need this for now as https://github.com/VergeGroup/swift-state-graph/pull/79
-    let registration = TrackingRegistration(
-      didChange: didChange,
-      isolation: isolation
-    )
-    return ThreadLocal.registration.withValue(registration) {
-      apply()
-    }
-  #endif
-
+  /// Need this for now as https://github.com/VergeGroup/swift-state-graph/pull/79
+  let registration = TrackingRegistration(
+    didChange: didChange,
+    isolation: isolation
+  )
+  return ThreadLocal.registration.withValue(registration) {
+    apply()
+  }
 }
 
 public enum StateGraphTrackingContinuation: Sendable {
@@ -63,13 +49,6 @@ struct ClosureBox<R> {
   func callAsFunction() -> R {
     closure()
   }
-}
-
-func perform<Return>(
-  _ closure: () -> Return,
-  isolation: isolated (any Actor)? = #isolation
-) -> Return {
-  closure()
 }
 
 func perform<Return>(
