@@ -33,11 +33,6 @@ public final class Edge: CustomDebugStringConvertible {
 
     return "\(from.debugDescription) -> \(to.debugDescription)"
   }
-
-  deinit {
-//    Log.generic.debug("Deinit Edge")
-  }
-  
 }
 
 /// The nonrecursive physical lock protecting one node's value and graph metadata.
