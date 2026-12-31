@@ -32,16 +32,8 @@ public final class AnyCancellable: Sendable, Hashable {
 }
 #endif
 
-final class Subscriptions: Sendable, Hashable {
-  
-  static func == (lhs: Subscriptions, rhs: Subscriptions) -> Bool {
-    lhs === rhs
-  }
-  
-  func hash(into hasher: inout Hasher) {
-    hasher.combine(ObjectIdentifier(self))
-  }
-  
+final class Subscriptions: Sendable {
+
   let cancellables = AllocatedLock<[AnyCancellable]>(initialState: [])
   
   init() {
