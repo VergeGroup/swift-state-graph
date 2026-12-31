@@ -57,7 +57,6 @@ enum Log {
 #endif
 
 #if canImport(os.log)
-  static let generic = Logger(OSLog.makeOSLogInDebug { OSLog.init(subsystem: "state-graph", category: "generic") })
   static let tracking = Logger(
     OSLog.makeOSLogInDebug { OSLog.init(subsystem: "state-graph", category: "tracking") }
   )
@@ -81,7 +80,7 @@ enum Log {
 extension OSLog {
   
   @inline(__always)
-  fileprivate static func makeOSLogInDebug(isEnabled: Bool = true, _ factory: () -> OSLog) -> OSLog {
+  fileprivate static func makeOSLogInDebug(_ factory: () -> OSLog) -> OSLog {
 #if DEBUG
     return factory()
 #else

@@ -411,7 +411,6 @@ public final class Computed<Value: SendableMetatype>: Node, Observable, CustomDe
   }
   
   deinit {
-//    Log.generic.debug("Deinit Computed: \(self.info.name.map(String.init) ?? "noname")")
     lock.lock()
     let incomingEdges = self.incomingEdges
     let outgoingEdges = self.outgoingEdges
