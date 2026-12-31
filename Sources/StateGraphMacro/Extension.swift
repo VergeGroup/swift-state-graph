@@ -52,14 +52,6 @@ extension VariableDeclSyntax {
     return self.with(\.modifiers, finalModifiers)
   }
 
-  consuming func makePrivate() -> Self {
-    self.with(
-      \.modifiers,
-      [
-        .init(name: .keyword(.private))
-      ])
-  }
-
   var isWeak: Bool {
     self.modifiers.contains {
       $0.name.tokenKind == .keyword(.weak)
@@ -76,10 +68,6 @@ extension VariableDeclSyntax {
     self.modifiers.contains {
       $0.name.tokenKind == .keyword(.static)
     }
-  }
-
-  consuming func useModifier(sameAs: VariableDeclSyntax) -> Self {
-    self.with(\.modifiers, sameAs.modifiers)
   }
 
   var hasInitializer: Bool {
@@ -167,22 +155,6 @@ extension VariableDeclSyntax {
     }
 
     return self.with(\.bindings, .init(newBindings))
-  }
-
-  func makeDidSetDoBlock() -> DoStmtSyntax {
-    guard let didSetBlock = self.didSetBlock else {
-      return .init(body: "{}")
-    }
-
-    return .init(body: didSetBlock)
-  }
-
-  func makeWillSetDoBlock() -> DoStmtSyntax {
-    guard let willSetBlock = self.willSetBlock else {
-      return .init(body: "{}")
-    }
-
-    return .init(body: willSetBlock)
   }
 
   var getBlock: CodeBlockItemListSyntax? {
