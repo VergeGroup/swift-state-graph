@@ -126,11 +126,7 @@ extension GraphStoredMacro {
     storageDecl.attributes = [.init(.init(stringLiteral: "@GraphIgnored"))]
 
     if variableDecl.isStatic {
-      var modifiers = storageDecl.modifiers
-      if !modifiers.contains(where: { $0.name.tokenKind == .keyword(.static) }) {
-        modifiers.append(.init(name: .keyword(.static)))
-      }
-      storageDecl = storageDecl.with(\.modifiers, modifiers)
+      storageDecl.modifiers.append(.init(name: .keyword(.static)))
     }
 
     storageDecl = storageDecl
@@ -281,7 +277,7 @@ extension GraphStoredMacro: AccessorMacro {
   ) -> [AccessorDeclSyntax] {
     var accessors: [AccessorDeclSyntax] = []
 
-    if determineIfInitAccessorNeeded(for: variableDecl, context: context) {
+    if determineIfInitAccessorNeeded(for: variableDecl) {
       accessors.append(createInitAccessor(propertyName: propertyName))
     } else if usesForwardingInitAccessor(for: variableDecl, context: context) {
       accessors.append(createAccessInitAccessor(propertyName: propertyName))
@@ -305,17 +301,8 @@ extension GraphStoredMacro: AccessorMacro {
   }
 
   private static func determineIfInitAccessorNeeded(
-    for variableDecl: VariableDeclSyntax,
-    context: some MacroExpansionContext
+    for variableDecl: VariableDeclSyntax
   ) -> Bool {
-    if variableDecl.isStatic && variableDecl.hasInitializer {
-      return false
-    }
-
-    if isTopLevelProperty(context: context) && variableDecl.hasInitializer {
-      return false
-    }
-
     if variableDecl.isOptional || variableDecl.isImplicitlyUnwrappedOptional {
       return false
     }
@@ -328,7 +315,7 @@ extension GraphStoredMacro: AccessorMacro {
     for variableDecl: VariableDeclSyntax,
     context: some MacroExpansionContext
   ) -> Bool {
-    !determineIfInitAccessorNeeded(for: variableDecl, context: context)
+    !determineIfInitAccessorNeeded(for: variableDecl)
       && !variableDecl.isStatic
       && !isTopLevelProperty(context: context)
   }
