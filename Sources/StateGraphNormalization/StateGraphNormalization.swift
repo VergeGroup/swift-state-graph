@@ -1,7 +1,5 @@
 @_exported import TypedIdentifier
 
-import TypedIdentifier
-
 /// A value-semantic collection of entities indexed by typed identifiers.
 ///
 /// `EntityStore` deliberately contains only entity storage. It does not
