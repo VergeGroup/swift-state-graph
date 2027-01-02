@@ -56,6 +56,9 @@ final class CounterViewModel {
 - ``GraphComputed()``
 - ``GraphComputed(_:)``
 - ``withGraphTransaction(_:_:_:_:)``
+- ``withGraphMutationTracking(in:_:)``
+- ``GraphMutationTargets``
+- ``GraphMutationSet``
 
 ### Persistence and Storage
 

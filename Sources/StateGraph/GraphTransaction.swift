@@ -113,6 +113,41 @@ public func withGraphTransaction<Result, Failure: Error>(
     return result
   }
 
+  return try runRootGraphTransaction(recording: nil, body)
+}
+
+/// Runs one synchronous graph transaction and returns its committed writes to selected nodes.
+///
+/// Include the nodes whose values you want to retain in ``GraphMutationTargets``.
+/// Multiple assignments to a node produce its first committed old value and its
+/// last published value, including writes by synchronous Observation callbacks.
+/// A write counts even if the comparator suppresses notification.
+///
+/// The body can use nested ``withGraphTransaction(_:_:_:_:)`` savepoints.
+/// Rolled-back assignments are excluded. If the body throws, the transaction
+/// rolls back and the error is rethrown. Asynchronous work is outside this scope.
+///
+/// - Precondition: No graph transaction is active on the calling thread. A
+///   savepoint cannot return a committed result while its parent is still open.
+/// - Returns: The body's result and the selected writes after all batches commit.
+public func withGraphMutationTracking<Result, Failure: Error>(
+  in targets: GraphMutationTargets,
+  _ body: () throws(Failure) -> Result
+) throws(Failure) -> (result: Result, mutations: GraphMutationSet) {
+  assertGraphMutationAllowed("withGraphMutationTracking")
+  precondition(
+    ThreadLocal.graphTransaction.value == nil,
+    "Start withGraphMutationTracking outside any active graph transaction."
+  )
+  let recorder = GraphMutationRecorder(targets: targets)
+  let result = try runRootGraphTransaction(recording: recorder, body)
+  return (result, recorder.mutations)
+}
+
+private func runRootGraphTransaction<Result, Failure: Error>(
+  recording recorder: GraphMutationRecorder?,
+  _ body: () throws(Failure) -> Result
+) throws(Failure) -> Result {
   precondition(
     ThreadLocal.graphTransactionReadScope.value == nil,
     "withGraphTransaction cannot begin from a committed graph read. Move graph mutations outside Computed descriptors."
@@ -147,7 +182,8 @@ public func withGraphTransaction<Result, Failure: Error>(
   ThreadLocal.graphTransaction.replaceValue(previousContext)
   commitTransactionBatches(
     beginningWith: context,
-    coordinator: coordinator
+    coordinator: coordinator,
+    recording: recorder
   )
 
   // Observation-generated batches are now empty, so external writers may resume.
@@ -171,7 +207,8 @@ public func withGraphTransaction<Result, Failure: Error>(
 /// make a handler that continuously stages new mutations terminate.
 private func commitTransactionBatches(
   beginningWith transaction: GraphTransactionContext,
-  coordinator: GraphTransactionCoordinator
+  coordinator: GraphTransactionCoordinator,
+  recording recorder: GraphMutationRecorder?
 ) {
   var batch = transaction
 
@@ -214,7 +251,7 @@ private func commitTransactionBatches(
       // is task-enqueued and does not inherit this thread-local transaction.
       // Observation `didSet` may still run synchronously and join `nextBatch`.
       callbackDelivery.deliver()
-      batch.deliverObservationDidSet()
+      batch.deliverObservationDidSet(recording: recorder)
     }
 
     // Continue with Observation-generated work instead of recursively committing
@@ -257,7 +294,7 @@ protocol GraphTransactionParticipant: AnyObject {
   )
 
   /// Delivers Observation's post-publication notification.
-  func deliverTransactionObservationDidSet()
+  func deliverTransactionObservationDidSet(recording recorder: GraphMutationRecorder?)
 
   /// Detaches the staged value while the transaction still excludes other writers.
   func prepareTransactionRollback(_ transaction: GraphTransactionContext)
@@ -359,11 +396,11 @@ final class GraphTransactionContext: Equatable {
     }
   }
 
-  func deliverObservationDidSet() {
+  func deliverObservationDidSet(recording recorder: GraphMutationRecorder?) {
     defer { frozenParticipants.removeAll() }
 
     for participant in frozenParticipants {
-      participant.deliverTransactionObservationDidSet()
+      participant.deliverTransactionObservationDidSet(recording: recorder)
     }
   }
 

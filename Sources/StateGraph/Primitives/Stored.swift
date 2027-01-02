@@ -602,13 +602,17 @@ public final class Stored<Value: SendableMetatype>: Node, Observable, CustomDebu
     }
   }
 
-  func deliverTransactionObservationDidSet() {
+  func deliverTransactionObservationDidSet(recording recorder: GraphMutationRecorder?) {
     lock.lock()
     guard let transactionCommitWork = self.transactionCommitWork.take() else {
       lock.unlock()
       return
     }
     lock.unlock()
+
+    // A synchronous observer may already have staged a different value for
+    // the following batch. Only this detached work describes what we published.
+    recorder?.record(self, before: transactionCommitWork.oldValue, after: transactionCommitWork.newValue)
 
 #if canImport(Observation)
     if transactionCommitWork.shouldNotify,
