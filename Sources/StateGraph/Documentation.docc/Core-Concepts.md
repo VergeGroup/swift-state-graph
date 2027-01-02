@@ -223,6 +223,40 @@ proceed. Comparators are read-only graph operations. Do not begin a transaction
 from Observation `willSet` or `Stored.unsafeModify(_:)`; start it from `onDidSet(_:)`
 or another post-mutation callback instead.
 
+### Capture the writes of a transaction
+
+Select the nodes whose values you need to keep. Call
+`withGraphMutationTracking(in:_:)` at the outermost transaction boundary.
+
+```swift
+let page = Stored(wrappedValue: "home")
+let selection = Stored<Int?>(wrappedValue: nil)
+var targets = GraphMutationTargets()
+targets.include(page)
+targets.include(selection)
+
+let (_, writes) = withGraphMutationTracking(in: targets) {
+  page.wrappedValue = "library"
+  withGraphTransaction {
+    selection.wrappedValue = 42
+  }
+}
+
+let change = writes.change(for: selection)
+// change?.before is nil and change?.after is 42.
+```
+
+A change contains the first old value and the final published value across
+all synchronous batches. A rolled-back savepoint contributes no writes.
+An assignment that ends at the original value still counts, even when a
+comparator suppresses notifications. A missing change means that the node
+was excluded or received no committed assignment.
+
+Both the targets and the result reference nodes weakly. The result retains
+the selected values, including any references they contain. Use value types
+for historical comparisons. Reassigning a previous value can run observers
+again and cannot reverse their external effects.
+
 ## Computed Value Nodes
 
 Computed nodes derive their values from other nodes and automatically update when their dependencies change. They represent the "derived state" in your application.
